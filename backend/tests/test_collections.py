@@ -38,7 +38,8 @@ async def test_auto_collection_creates_default_on_first_save(authenticated_clien
     assert res.status_code == 200
     collections = res.json()
     assert len(collections) == 1
-    assert collections[0]["name"] == "📰 Articles"
+    assert collections[0]["name"] == "Articles"
+    assert collections[0]["emoji"] == "📰"
     assert collections[0]["is_default"] is True
     assert collections[0]["item_count"] == 1
 
@@ -55,7 +56,8 @@ async def test_twitter_and_linkedin_share_same_collection(authenticated_client, 
     assert res.status_code == 200
     collections = res.json()
     assert len(collections) == 1
-    assert collections[0]["name"] == "💬 Social Saves"
+    assert collections[0]["name"] == "Social Saves"
+    assert collections[0]["emoji"] == "💬"
     assert collections[0]["item_count"] == 2
 
 @pytest.mark.asyncio

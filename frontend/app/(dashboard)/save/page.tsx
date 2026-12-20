@@ -1,14 +1,15 @@
 "use client"
 
 import { useEffect, useState, Suspense } from "react"
-import { useRouter, useSearchParams, usePathname } from "next/navigation"
+import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import { useApi } from "@/hooks/useApi"
 import { LibraryCollection } from "@/lib/library"
-import { KnowledgeItemOut } from "@/lib/knowledge"
-
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import {
     Select,
@@ -19,63 +20,82 @@ import {
 } from "@/components/ui/select"
 import { toast } from "sonner"
 
+function extractFirstUrl(text: string): string | null {
+    const match = text.match(/https?:\/\/[^\s]+/)
+    return match ? match[0] : null
+}
+
 function SaveForm() {
     const { api: getAuthenticatedApi } = useApi()
-    const router = useRouter()
     const params = useSearchParams()
-    const pathname = usePathname()
 
-    const [loading, setLoading] = useState(false)
-    const [success, setSuccess] = useState(false)
-    const [collections, setCollections] = useState<LibraryCollection[]>([])
-    const [selectedCollectionId, setSelectedCollectionId] = useState<string>("")
-
-    const url = params.get("url") || ""
+    const rawUrlParam = params.get("url") || ""
     const titleParam = params.get("title") || ""
     const textParam = params.get("text") || ""
-    const type = params.get("type") || "article"
+    const typeParam = params.get("type") || ""
 
+    // Android share_target often puts the shared URL inside `text` instead of `url`
+    const inferredUrl = rawUrlParam || (extractFirstUrl(textParam) || "")
+    const [url, setUrl] = useState(inferredUrl)
     const [title, setTitle] = useState(titleParam)
-    const [selectedText, setSelectedText] = useState(textParam)
+    const [selectedText, setSelectedText] = useState(
+        textParam && textParam.trim() !== inferredUrl ? textParam : ""
+    )
+    const [collections, setCollections] = useState<LibraryCollection[]>([])
+    const [selectedCollectionId, setSelectedCollectionId] = useState<string>("none")
+    const [isPriority, setIsPriority] = useState(false)
+    const [loading, setLoading] = useState(false)
+    const [success, setSuccess] = useState(false)
 
-    // Fetch Collections
     useEffect(() => {
-        const fetch = async () => {
+        const fetchCollections = async () => {
             try {
                 const api = await getAuthenticatedApi()
                 const res = await api.get("/collections")
-                setCollections(res.data)
+                setCollections(res.data || [])
             } catch {
-                toast.error("Failed to load collections")
+                // non-fatal
             }
         }
-        fetch()
+        fetchCollections()
     }, [getAuthenticatedApi])
 
     const handleSave = async () => {
+        if (!url.trim() && !selectedText.trim()) {
+            toast.error("Provide a URL or text to save")
+            return
+        }
         setLoading(true)
+        const collection_id = selectedCollectionId !== "none" ? selectedCollectionId : undefined
 
         try {
             const api = await getAuthenticatedApi()
-            if (!selectedText.trim()) {
-                // Let backend extract YouTube/GitHub/Articles automatically
-                await api.post("/knowledge", { 
-                    url,
-                    collection_id: selectedCollectionId || undefined
+            if (selectedText.trim() && !url.trim()) {
+                await api.post("/knowledge/note", {
+                    title: title.trim() || undefined,
+                    raw_text: selectedText.trim(),
+                    collection_id,
+                    is_priority: isPriority,
+                })
+            } else if (!selectedText.trim() && url.trim()) {
+                await api.post("/knowledge", {
+                    url: url.trim(),
+                    collection_id,
+                    is_priority: isPriority,
                 })
             } else {
-                // Save highlighted text directly
                 await api.post("/knowledge/bookmarklet", {
-                    url,
-                    page_title: title,
-                    selected_text: selectedText,
-                    content_type: type,
-                    collection_id: selectedCollectionId || undefined
+                    url: url.trim(),
+                    page_title: title.trim() || "Untitled",
+                    selected_text: selectedText.trim(),
+                    content_type: typeParam || "article",
+                    collection_id,
+                    is_priority: isPriority,
                 })
             }
-
             setSuccess(true)
-        } catch (err) {
+            toast.success("Saved to FlowDesk Library!")
+        } catch {
             toast.error("Failed to save")
         } finally {
             setLoading(false)
@@ -84,75 +104,91 @@ function SaveForm() {
 
     return (
         <CardContent className="space-y-4">
-            {/* URL */}
-            <div>
-                <p className="text-sm text-gray-500 mb-1">URL</p>
-                <input
+            <div className="space-y-1.5">
+                <Label htmlFor="save-url">URL (optional if pasting text)</Label>
+                <Input
+                    id="save-url"
                     value={url}
-                    readOnly
-                    className="w-full border rounded px-3 py-2 text-sm bg-gray-100"
+                    onChange={(e) => setUrl(e.target.value)}
+                    placeholder="https://..."
                 />
             </div>
 
-            {/* Title */}
-            <div>
-                <p className="text-sm text-gray-500 mb-1">Title</p>
-                <input
+            <div className="space-y-1.5">
+                <Label htmlFor="save-title">Title (optional)</Label>
+                <Input
+                    id="save-title"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    className="w-full border rounded px-3 py-2 text-sm"
+                    placeholder="Auto-generated if left blank"
                 />
             </div>
 
-            {/* Type */}
-            <div className="flex justify-between items-center">
-                <span className="text-sm text-gray-500">Content Type</span>
-                <Badge>{type}</Badge>
+            <div className="flex justify-between items-center text-sm">
+                <span className="text-slate-500">Mode</span>
+                <Badge variant="secondary">
+                    {selectedText.trim() && !url.trim()
+                        ? "Note / Text"
+                        : url.trim() && selectedText.trim()
+                        ? "Clip with URL"
+                        : "URL Auto-Extract"}
+                </Badge>
             </div>
 
-            {/* Selected text */}
-            <div>
-                <p className="text-sm text-gray-500 mb-1">Selected Text</p>
+            <div className="space-y-1.5">
+                <Label htmlFor="save-text">Text / Highlight (optional)</Label>
                 <Textarea
+                    id="save-text"
                     value={selectedText}
                     onChange={(e) => setSelectedText(e.target.value)}
-                    className="max-h-[200px] overflow-y-auto"
-                    placeholder="Enter or edit the selected text..."
+                    className="min-h-[140px] max-h-[260px]"
+                    placeholder="Paste or edit text from any source..."
                 />
             </div>
 
-            {/* Collection selector */}
-            <div>
-                <p className="text-sm text-gray-500 mb-1">Collection (Optional)</p>
+            <div className="space-y-1.5">
+                <Label>Collection (optional)</Label>
                 <Select value={selectedCollectionId} onValueChange={setSelectedCollectionId}>
-                    <SelectTrigger>
-                        <SelectValue placeholder="Select a collection..." />
+                    <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Auto-categorize" />
                     </SelectTrigger>
                     <SelectContent>
-                        {collections.map((c) => (
-                            <SelectItem key={c.id} value={c.id}>
-                                <div className="flex items-center gap-2">
-                                    <div 
-                                        className="w-2 h-2 rounded-full" 
-                                        style={{ backgroundColor: c.color || "gray" }}
-                                    />
+                        <SelectItem value="none">Auto-categorize</SelectItem>
+                        {collections
+                            .filter((c) => !c.is_default)
+                            .map((c) => (
+                                <SelectItem key={c.id} value={c.id}>
+                                    {c.emoji ? `${c.emoji} ` : ""}
                                     {c.name}
-                                </div>
-                            </SelectItem>
-                        ))}
+                                </SelectItem>
+                            ))}
                     </SelectContent>
                 </Select>
             </div>
 
-            {/* Save button */}
+            <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input
+                    type="checkbox"
+                    checked={isPriority}
+                    onChange={(e) => setIsPriority(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300"
+                />
+                Add to Priority List (Morning Digest)
+            </label>
+
             {!success ? (
                 <Button onClick={handleSave} disabled={loading} className="w-full">
-                    {loading ? "Saving..." : "Save to Knowledge Base"}
+                    {loading ? "Saving..." : "Save to Library"}
                 </Button>
             ) : (
-                <p className="text-green-600 text-sm font-medium text-center">
-                    ✅ Saved! You can close this tab now.
-                </p>
+                <div className="text-center space-y-3 pt-2">
+                    <p className="text-emerald-600 text-sm font-medium">
+                        Saved & queued for summarizing + search indexing!
+                    </p>
+                    <Button asChild variant="outline" className="w-full">
+                        <Link href="/library">Open Library</Link>
+                    </Button>
+                </div>
             )}
         </CardContent>
     )
@@ -160,7 +196,7 @@ function SaveForm() {
 
 export default function SavePage() {
     return (
-        <div className="flex items-center justify-center min-h-screen p-4">
+        <div className="flex items-center justify-center min-h-[80vh] p-4">
             <Card className="w-full max-w-lg">
                 <CardHeader>
                     <CardTitle>Save to FlowDesk</CardTitle>

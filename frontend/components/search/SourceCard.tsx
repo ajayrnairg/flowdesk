@@ -11,6 +11,7 @@ const typeStyles = {
     pdf: "border-orange-500",
     twitter: "border-purple-500",
     linkedin: "border-blue-600",
+    note: "border-emerald-500",
 }
 
 function getScoreColor(score: number) {

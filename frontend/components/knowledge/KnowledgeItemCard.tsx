@@ -29,6 +29,7 @@ const gradientMap = {
     pdf: "from-orange-500 to-orange-700",
     twitter: "from-purple-500 to-purple-700",
     linkedin: "from-purple-500 to-purple-700",
+    note: "from-emerald-500 to-emerald-700",
 }
 
 export default function KnowledgeItemCard({ item, onDelete, onUpdate }: Props) {

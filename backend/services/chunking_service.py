@@ -1,33 +1,55 @@
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-def chunk_text(text: str) -> list[str]:
+
+def chunk_text(text: str, chunk_size: int = 1000, chunk_overlap: int = 180) -> list[str]:
     """
-    Splits raw text into overlapping chunks optimized for Gemini embeddings.
+    Splits cleaned text into overlapping chunks optimized for Gemini embeddings.
     """
     if not text or not text.strip():
         return []
 
-    # 800 chars is roughly 200 tokens (safe for 2048 token limit).
-    # 150 char overlap ensures context is not lost at the boundary of chunks.
-    chunk_size = 800
-    
     if len(text) < chunk_size:
-        return [text.strip()]
+        cleaned = text.strip()
+        return [cleaned] if len(cleaned) >= 20 else []
 
-    # Priorities: paragraph -> newline -> sentence -> word -> character
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=chunk_size,
-        chunk_overlap=150,
-        separators=["\n\n", "\n", ". ", " ", ""]
+        chunk_overlap=chunk_overlap,
+        separators=["\n\n", "\n", ". ", " ", ""],
     )
-    
+
     raw_chunks = splitter.split_text(text)
-    
-    # Post-process: strip whitespace and filter out noise (chunks < 50 chars)
+
     processed_chunks = []
     for chunk in raw_chunks:
         cleaned_chunk = chunk.strip()
-        if len(cleaned_chunk) >= 50:
+        if len(cleaned_chunk) >= 40:
             processed_chunks.append(cleaned_chunk)
-            
+
     return processed_chunks
+
+
+def format_chunk_for_embedding(
+    chunk: str,
+    title: str | None = None,
+    content_type: str | None = None,
+    tags: list[str] | None = None,
+    url: str | None = None,
+) -> str:
+    """
+    Prepends document metadata header so vector embeddings carry document identity
+    (e.g. repo names like `donnemartin/system-design-primer`, titles, and tags).
+    """
+    header_parts: list[str] = []
+    if title:
+        header_parts.append(f"Title: {title}")
+    if content_type:
+        header_parts.append(f"Type: {content_type}")
+    if tags:
+        header_parts.append(f"Tags: {', '.join(tags)}")
+    if url:
+        header_parts.append(f"Source: {url}")
+
+    if not header_parts:
+        return chunk
+    return " | ".join(header_parts) + "\n\n" + chunk

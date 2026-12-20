@@ -148,20 +148,68 @@ class KnowledgeItemOut(KnowledgeItemListOut):
 # KnowledgeItem — user-facing PATCH
 # ---------------------------------------------------------------------------
 
+class KnowledgeNoteCreate(BaseModel):
+    """POST /knowledge/note — direct pasted text / note ingestion."""
+    raw_text: str = Field(..., min_length=1, max_length=250_000, description="Pasted text or markdown note")
+    title: str | None = Field(None, max_length=500)
+    url: str | None = Field(None, max_length=2000, description="Optional source URL")
+    tags: list[str] | None = Field(None, max_length=20)
+    collection_id: uuid.UUID | None = None
+    is_priority: bool = False
+
+    @field_validator("url")
+    @classmethod
+    def optional_url_must_be_http(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = v.strip()
+        if not v:
+            return None
+        if not v.startswith(("http://", "https://")):
+            raise ValueError("Source URL must start with http:// or https://")
+        return v
+
+    @field_validator("tags")
+    @classmethod
+    def normalise_note_tags(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return v
+        seen = set()
+        result = []
+        for tag in v:
+            t = tag.strip().lower()[:50]
+            if t and t not in seen:
+                seen.add(t)
+                result.append(t)
+        return result or None
+
+    model_config = ConfigDict(extra="forbid")
+
+
 class KnowledgeItemUpdate(BaseModel):
     """
     PATCH /knowledge/{id} — user-editable fields only.
-    read_status accepts only READING and DONE (not UNREAD — use a dedicated
-    mark-unread endpoint if that feature is added later).
     """
     title: Annotated[str, Field(min_length=1, max_length=500)] | None = None
+    url: str | None = Field(None, max_length=2000)
+    raw_text: str | None = Field(None, max_length=250_000)
+    summary: str | None = Field(None, max_length=4000)
     tags: list[str] | None = None
-    read_status: Literal["READING", "DONE"] | None = None
+    read_status: Literal["UNREAD", "READING", "DONE"] | None = None
     is_priority: bool | None = None
 
     @model_validator(mode="after")
     def at_least_one_field(self) -> "KnowledgeItemUpdate":
-        if self.title is None and self.tags is None and self.read_status is None and self.is_priority is None:
+        fields = [
+            self.title,
+            self.url,
+            self.raw_text,
+            self.summary,
+            self.tags,
+            self.read_status,
+            self.is_priority,
+        ]
+        if all(f is None for f in fields):
             raise ValueError("PATCH body must contain at least one field")
         return self
 
@@ -231,7 +279,7 @@ class CollectionItemAdd(BaseModel):
 
 class ReadStatusUpdate(BaseModel):
     """PATCH /knowledge/{id}/read-status"""
-    read_status: Literal["READING", "DONE"]
+    read_status: Literal["UNREAD", "READING", "DONE"]
 
     model_config = ConfigDict(extra="forbid")
 
@@ -249,10 +297,13 @@ class LibraryItemPreview(BaseModel):
     id: uuid.UUID
     url: str | None
     title: str | None
+    summary: str | None = None
     cover_image_url: str | None
     content_type: str
     read_status: str
+    is_priority: bool = False
     estimated_read_minutes: int | None
+    tags: list[str] | None = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

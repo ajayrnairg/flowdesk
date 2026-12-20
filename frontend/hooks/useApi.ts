@@ -1,21 +1,21 @@
-import { useAuth } from "@clerk/nextjs";
-import api from "@/lib/api";
+import { useCallback } from "react"
+import { useAuth } from "@clerk/nextjs"
+import api from "@/lib/api"
 
 export function useApi() {
-  const { getToken } = useAuth();
+  const { getToken } = useAuth()
 
-  const authenticatedApi = async () => {
-    const token = await getToken({ template: "flowdesk" });
-    
-    // Create a configured instance or just set the header on the existing one
+  const authenticatedApi = useCallback(async () => {
+    const token = await getToken({ template: "flowdesk" })
+
     if (token) {
-      api.defaults.headers.common["Authorization"] = `Bearer ${token}`;
+      api.defaults.headers.common["Authorization"] = `Bearer ${token}`
     } else {
-      delete api.defaults.headers.common["Authorization"];
+      delete api.defaults.headers.common["Authorization"]
     }
-    
-    return api;
-  };
 
-  return { api: authenticatedApi };
+    return api
+  }, [getToken])
+
+  return { api: authenticatedApi }
 }

@@ -48,6 +48,7 @@ class Task(Base):
     default=TaskPriority.MEDIUM,
     )
 
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     is_done: Mapped[bool] = mapped_column(
@@ -58,6 +59,9 @@ class Task(Base):
 
     is_recurring: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=expression.false()
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=expression.true()
     )
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True

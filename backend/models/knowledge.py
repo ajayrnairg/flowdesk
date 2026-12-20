@@ -14,6 +14,7 @@ class ContentType(str, enum.Enum):
     TWITTER   = "twitter"
     LINKEDIN  = "linkedin"
     PDF       = "pdf"
+    NOTE      = "note"
 
 class ItemStatus(enum.Enum):
     PENDING = "pending"

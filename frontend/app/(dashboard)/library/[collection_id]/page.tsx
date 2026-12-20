@@ -1,17 +1,16 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { useParams } from "next/navigation"
-import { getCollection, getCollectionItems, LibraryCollection, deleteCollection } from "@/lib/library"
+import { useCallback, useEffect, useState } from "react"
+import { useParams, useRouter } from "next/navigation"
+import Link from "next/link"
+import { LibraryCollection } from "@/lib/library"
 import { KnowledgeItemOut } from "@/lib/knowledge"
 import LibraryItemCard from "@/components/library/LibraryItemCard"
+import ItemReaderDrawer from "@/components/knowledge/ItemReaderDrawer"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Badge } from "@/components/ui/badge"
 import { useApi } from "@/hooks/useApi"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
-import Link from "next/link"
-import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { ArrowLeft, Trash2 } from "lucide-react"
 
@@ -21,30 +20,51 @@ export default function CollectionPage() {
     const { api: getAuthenticatedApi } = useApi()
     const params = useParams()
     const collectionId = params.collection_id as string
-
     const router = useRouter()
+
     const [collection, setCollection] = useState<LibraryCollection | null>(null)
     const [items, setItems] = useState<KnowledgeItemOut[]>([])
     const [loading, setLoading] = useState(true)
     const [itemsLoading, setItemsLoading] = useState(false)
     const [activeTab, setActiveTab] = useState<TabValue>("ALL")
     const [confirmDelete, setConfirmDelete] = useState(false)
+    const [readerItemId, setReaderItemId] = useState<string | null>(null)
+
+    const fetchCollection = useCallback(async () => {
+        try {
+            const api = await getAuthenticatedApi()
+            const res = await api.get<LibraryCollection>(`/collections/${collectionId}`)
+            setCollection(res.data)
+        } catch {
+            toast.error("Failed to fetch collection details")
+        } finally {
+            setLoading(false)
+        }
+    }, [collectionId, getAuthenticatedApi])
+
+    const fetchItems = useCallback(async () => {
+        setItemsLoading(true)
+        try {
+            const api = await getAuthenticatedApi()
+            const statusParam = activeTab === "ALL" ? undefined : activeTab
+            const res = await api.get<KnowledgeItemOut[]>(`/collections/${collectionId}/items`, {
+                params: { read_status: statusParam },
+            })
+            setItems(res.data)
+        } catch {
+            toast.error("Failed to load items")
+        } finally {
+            setItemsLoading(false)
+        }
+    }, [collectionId, activeTab, getAuthenticatedApi])
 
     useEffect(() => {
-        const fetchCollection = async () => {
-            try {
-                const api = await getAuthenticatedApi()
-                const res = await api.get<LibraryCollection>(`/collections/${collectionId}`)
-                setCollection(res.data)
-            } catch (error) {
-                toast.error("Failed to fetch collection details")
-                console.error("Failed to fetch collection:", error)
-            } finally {
-                setLoading(false)
-            }
-        }
         fetchCollection()
-    }, [collectionId, getAuthenticatedApi])
+    }, [fetchCollection])
+
+    useEffect(() => {
+        fetchItems()
+    }, [fetchItems])
 
     const handleDelete = async () => {
         try {
@@ -52,47 +72,19 @@ export default function CollectionPage() {
             await api.delete(`/collections/${collectionId}`)
             toast.success("Collection deleted")
             router.push("/library")
-        } catch (error) {
+        } catch {
             toast.error("Failed to delete collection")
         }
     }
 
-    useEffect(() => {
-        const fetchItems = async () => {
-            setItemsLoading(true)
-            try {
-                const api = await getAuthenticatedApi()
-                const statusParam = activeTab === "ALL" ? undefined : activeTab
-                const res = await api.get<KnowledgeItemOut[]>(
-                    `/collections/${collectionId}/items`,
-                    {
-                        params: { read_status: statusParam },
-                    }
-                )
-                setItems(res.data)
-            } catch (error) {
-                toast.error("Failed to load items")
-                console.error("Failed to fetch items:", error)
-            } finally {
-                setItemsLoading(false)
-            }
-        }
-        fetchItems()
-    }, [collectionId, activeTab, getAuthenticatedApi])
-
     if (loading) {
         return (
-            <div className="p-6 space-y-6">
+            <div className="p-6 space-y-6 max-w-6xl mx-auto">
                 <Skeleton className="h-4 w-32" />
                 <Skeleton className="h-8 w-64" />
-                <div className="flex gap-2">
-                    <Skeleton className="h-10 w-20" />
-                    <Skeleton className="h-10 w-20" />
-                    <Skeleton className="h-10 w-20" />
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                    {Array.from({ length: 8 }).map((_, i) => (
-                        <Skeleton key={i} className="h-48 w-full" />
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                    {Array.from({ length: 4 }).map((_, i) => (
+                        <Skeleton key={i} className="h-48 w-full rounded-xl" />
                     ))}
                 </div>
             </div>
@@ -101,9 +93,9 @@ export default function CollectionPage() {
 
     if (!collection) {
         return (
-            <div className="p-6 text-center">
+            <div className="p-6 text-center space-y-2">
                 <h1 className="text-xl font-semibold">Collection not found</h1>
-                <Link href="/library" className="text-blue-600 hover:underline">
+                <Link href="/library" className="text-indigo-600 hover:underline text-sm">
                     Back to Library
                 </Link>
             </div>
@@ -111,48 +103,36 @@ export default function CollectionPage() {
     }
 
     return (
-        <div className="p-6 space-y-8 max-w-7xl mx-auto">
-            {/* Header */}
-            <div className="space-y-6">
+        <div className="px-4 py-6 space-y-6 max-w-6xl mx-auto">
+            <div className="space-y-4">
                 <div className="flex justify-between items-center">
                     <Link
                         href="/library"
-                        className="group flex items-center gap-2 text-sm text-muted-foreground hover:text-primary transition-colors"
+                        className="group flex items-center gap-2 text-sm text-slate-500 hover:text-slate-900 transition-colors"
                     >
-                        <div className="p-1 rounded bg-muted group-hover:bg-primary/10 transition-colors">
-                            <ArrowLeft className="w-4 h-4" />
-                        </div>
+                        <ArrowLeft className="w-4 h-4" />
                         Back to Library
                     </Link>
 
-                    {collection && !collection.is_default && (
+                    {!collection.is_default && (
                         <div className="flex items-center gap-2">
                             {!confirmDelete ? (
                                 <Button
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => setConfirmDelete(true)}
-                                    className="text-muted-foreground hover:text-destructive gap-2"
+                                    className="text-slate-500 hover:text-red-600 gap-1.5"
                                 >
                                     <Trash2 className="w-4 h-4" />
                                     Delete Collection
                                 </Button>
                             ) : (
-                                <div className="flex items-center gap-2 animate-in fade-in slide-in-from-right-1">
-                                    <span className="text-xs font-medium text-destructive">Are you sure?</span>
-                                    <Button
-                                        variant="destructive"
-                                        size="sm"
-                                        onClick={handleDelete}
-                                    >
-                                        Yes, Delete
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={() => setConfirmDelete(false)}
-                                    >
+                                <div className="flex items-center gap-2">
+                                    <Button variant="outline" size="sm" onClick={() => setConfirmDelete(false)}>
                                         Cancel
+                                    </Button>
+                                    <Button variant="destructive" size="sm" onClick={handleDelete}>
+                                        Confirm Delete
                                     </Button>
                                 </div>
                             )}
@@ -161,21 +141,24 @@ export default function CollectionPage() {
                 </div>
 
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                    <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-3">
                         <div
-                            className="w-2 h-12 rounded-full"
-                            style={{ background: collection.color || "#ccc" }}
+                            className="w-2 h-11 rounded-full shrink-0"
+                            style={{ background: collection.color || "#6366f1" }}
                         />
                         <div>
-                            <h1 className="text-3xl font-bold tracking-tight">{collection.name}</h1>
-                            <p className="text-muted-foreground text-sm">
-                                {collection.item_count} items in this collection
+                            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2">
+                                {collection.emoji && <span>{collection.emoji}</span>}
+                                {collection.name}
+                            </h1>
+                            <p className="text-slate-500 text-sm">
+                                {items.length} item{items.length !== 1 ? "s" : ""} shown
                             </p>
                         </div>
                     </div>
 
                     <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as TabValue)}>
-                        <TabsList className="bg-muted/50">
+                        <TabsList>
                             <TabsTrigger value="ALL">All</TabsTrigger>
                             <TabsTrigger value="UNREAD">Unread</TabsTrigger>
                             <TabsTrigger value="READING">Reading</TabsTrigger>
@@ -186,22 +169,36 @@ export default function CollectionPage() {
             </div>
 
             {itemsLoading ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="flex flex-wrap gap-4">
                     {Array.from({ length: 4 }).map((_, i) => (
-                        <Skeleton key={i} className="h-48 w-full" />
+                        <Skeleton key={i} className="h-48 w-52 rounded-xl" />
                     ))}
                 </div>
             ) : items.length === 0 ? (
-                <div className="py-12 text-center text-muted-foreground border-2 border-dashed rounded-lg">
+                <div className="py-12 text-center text-slate-500 border-2 border-dashed rounded-xl bg-white">
                     No items found for this filter.
                 </div>
             ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6">
+                <div className="flex flex-wrap gap-4">
                     {items.map((item) => (
-                        <LibraryItemCard key={item.id} item={item} />
+                        <LibraryItemCard
+                            key={item.id}
+                            item={item}
+                            onOpen={(id) => setReaderItemId(id)}
+                            onStatusChanged={fetchItems}
+                        />
                     ))}
                 </div>
             )}
+
+            <ItemReaderDrawer
+                itemId={readerItemId}
+                onClose={() => setReaderItemId(null)}
+                onUpdated={fetchItems}
+                onDeleted={(deletedId) => {
+                    setItems((prev) => prev.filter((i) => i.id !== deletedId))
+                }}
+            />
         </div>
     )
 }

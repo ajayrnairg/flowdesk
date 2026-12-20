@@ -32,6 +32,7 @@ async def test_semantic_search_returns_answer(authenticated_client, test_user: U
             "chunk_text": "chunk 1",
             "chunk_index": 0,
             "distance": 0.1,
+            "similarity_score": 0.9,
             "knowledge_item_id": item_id,
             "item_title": "Test Item",
             "item_url": "https://example.com/test",
@@ -42,6 +43,7 @@ async def test_semantic_search_returns_answer(authenticated_client, test_user: U
             "chunk_text": "chunk 2",
             "chunk_index": 1,
             "distance": 0.4,
+            "similarity_score": 0.6,
             "knowledge_item_id": item_id,
             "item_title": "Test Item",
             "item_url": "https://example.com/test",
@@ -49,7 +51,7 @@ async def test_semantic_search_returns_answer(authenticated_client, test_user: U
             "chunk_excerpt": "chunk 2 excerpt"
         }
     ]
-    mocker.patch("routers.search.semantic_search", return_value=mock_chunks)
+    mocker.patch("routers.search.hybrid_search", return_value=(mock_chunks, []))
     mocker.patch("routers.search.synthesise_answer", return_value="This is the synthesised answer.")
     mocker.patch("routers.search.get_cached_search", return_value=None)
     mocker.patch("routers.search.cache_search_result", return_value=None)
@@ -88,7 +90,7 @@ async def test_cache_hit_returns_cached_result(authenticated_client, test_user: 
     }
     
     mocker.patch("routers.search.get_cached_search", return_value=cached_response)
-    mock_semantic_search = mocker.patch("routers.search.semantic_search")
+    mock_hybrid_search = mocker.patch("routers.search.hybrid_search")
 
     res = await client.post(
         "/search",
@@ -99,13 +101,13 @@ async def test_cache_hit_returns_cached_result(authenticated_client, test_user: 
     data = res.json()
     assert data["cached"] is True
     assert data["answer"] == "Cached answer."
-    mock_semantic_search.assert_not_called()
+    mock_hybrid_search.assert_not_called()
 
 @pytest.mark.asyncio
 async def test_empty_knowledge_base_returns_graceful_message(authenticated_client, test_user: User, mocker):
     client = await authenticated_client(test_user)
     mocker.patch("routers.search.get_cached_search", return_value=None)
-    mocker.patch("routers.search.semantic_search", return_value=[])
+    mocker.patch("routers.search.hybrid_search", return_value=([], []))
     mocker.patch("routers.search.synthesise_answer", return_value="I could not find relevant information in your knowledge base for this query.")
     
     res = await client.post(
@@ -176,19 +178,19 @@ async def test_similarity_score_is_between_0_and_1(authenticated_client, test_us
     
     mock_chunks = [
         {
-            "chunk_text": "1", "chunk_index": 0, "distance": 0.1,
+            "chunk_text": "1", "chunk_index": 0, "distance": 0.1, "similarity_score": 0.9,
             "knowledge_item_id": item_id, "item_title": "A", "item_url": "A", "item_content_type": "article", "chunk_excerpt": "1"
         },
         {
-            "chunk_text": "2", "chunk_index": 1, "distance": 0.4,
+            "chunk_text": "2", "chunk_index": 1, "distance": 0.4, "similarity_score": 0.6,
             "knowledge_item_id": item_id, "item_title": "B", "item_url": "B", "item_content_type": "article", "chunk_excerpt": "2"
         },
         {
-            "chunk_text": "3", "chunk_index": 2, "distance": 0.8,
+            "chunk_text": "3", "chunk_index": 2, "distance": 0.8, "similarity_score": 0.2,
             "knowledge_item_id": item_id, "item_title": "C", "item_url": "C", "item_content_type": "article", "chunk_excerpt": "3"
         }
     ]
-    mocker.patch("routers.search.semantic_search", return_value=mock_chunks)
+    mocker.patch("routers.search.hybrid_search", return_value=(mock_chunks, []))
 
     res = await client.post(
         "/search",
@@ -213,13 +215,13 @@ async def test_cache_write_failure_does_not_break_search(authenticated_client, t
     
     mock_chunks = [
         {
-            "chunk_text": "1", "chunk_index": 0, "distance": 0.1,
+            "chunk_text": "1", "chunk_index": 0, "distance": 0.1, "similarity_score": 0.9,
             "knowledge_item_id": item_id, "item_title": "A", "item_url": "A", "item_content_type": "article", "chunk_excerpt": "1"
         }
     ]
     
     mocker.patch("routers.search.get_cached_search", return_value=None)
-    mocker.patch("routers.search.semantic_search", return_value=mock_chunks)
+    mocker.patch("routers.search.hybrid_search", return_value=(mock_chunks, []))
     mocker.patch("routers.search.synthesise_answer", return_value="Valid Answer")
     mocker.patch("routers.search.cache_search_result", side_effect=Exception("Redis down"))
 

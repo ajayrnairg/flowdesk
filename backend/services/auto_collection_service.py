@@ -9,12 +9,13 @@ logger = logging.getLogger(__name__)
 
 # Predefined auto-collection configurations
 PREDEFINED_COLLECTIONS = {
-    "article":  {"name": "📰 Articles",      "color": "#3B82F6"},
-    "youtube":  {"name": "🎥 Videos",        "color": "#EF4444"},
-    "github":   {"name": "💻 Repos & Docs",  "color": "#6B7280"},
-    "twitter":  {"name": "💬 Social Saves",  "color": "#8B5CF6"},
-    "linkedin": {"name": "💬 Social Saves",  "color": "#8B5CF6"},
-    "pdf":      {"name": "📄 PDFs",          "color": "#F97316"},
+    "article":  {"name": "Articles",      "color": "#3B82F6", "emoji": "📰"},
+    "youtube":  {"name": "Videos",        "color": "#EF4444", "emoji": "🎥"},
+    "github":   {"name": "Repos & Docs",  "color": "#6B7280", "emoji": "💻"},
+    "twitter":  {"name": "Social Saves",  "color": "#8B5CF6", "emoji": "💬"},
+    "linkedin": {"name": "Social Saves",  "color": "#8B5CF6", "emoji": "💬"},
+    "pdf":      {"name": "PDFs",          "color": "#F97316", "emoji": "📄"},
+    "note":     {"name": "Notes",         "color": "#10B981", "emoji": "📝"},
 }
 
 async def get_or_create_default_collection(
@@ -28,10 +29,11 @@ async def get_or_create_default_collection(
     config = PREDEFINED_COLLECTIONS.get(content_type, PREDEFINED_COLLECTIONS["article"])
     target_name = config["name"]
 
-    # 1. SELECT first to avoid duplicate insertions
+    # 1. SELECT first to avoid duplicate insertions (match old emoji-prefixed names too)
+    legacy_name = f"{config.get('emoji', '')} {target_name}".strip()
     stmt = select(Collection).where(
         Collection.user_id == user_id,
-        Collection.name == target_name
+        Collection.name.in_([target_name, legacy_name]),
     ).limit(1)
     
     result = await db.execute(stmt)
@@ -45,6 +47,7 @@ async def get_or_create_default_collection(
         user_id=user_id,
         name=target_name,
         color=config["color"],
+        emoji=config.get("emoji"),
         is_default=True,
         # Both twitter and linkedin map to "twitter" functionally for the default_content_type
         default_content_type="twitter" if content_type in ["twitter", "linkedin"] else content_type,

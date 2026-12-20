@@ -352,15 +352,28 @@ async def get_library(
         if len(grouped_items[coll_id]) < 10:
             grouped_items[coll_id].append(LibraryItemPreview.model_validate(item))
 
-    # ── Final Composition
-    total_items = 0
-    total_unread = 0
+    # Single query for TRUE deduplicated totals across all user knowledge items (fixes double-counting!)
+    totals_row = (
+        await db.execute(
+            select(
+                func.count(KnowledgeItem.id),
+                func.coalesce(
+                    func.sum(case((KnowledgeItem.read_status == "UNREAD", 1), else_=0)),
+                    0,
+                ),
+            ).where(KnowledgeItem.user_id == current_user.id)
+        )
+    ).one()
+    total_items = int(totals_row[0] or 0)
+    total_unread = int(totals_row[1] or 0)
+
     entries = []
 
     for row in coll_rows:
         coll, item_count, unread_count = row[0], int(row[1]), int(row[2])
-        total_items += item_count
-        total_unread += unread_count
+        # Hide empty auto-generated default shelves so the Library stays focused
+        if coll.is_default and item_count == 0:
+            continue
 
         entries.append(
             LibraryCollectionEntry(

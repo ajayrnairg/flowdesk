@@ -6,7 +6,8 @@ from fastapi.security import OAuth2PasswordBearer
 from core.database import get_db
 from core.security import hash_password, verify_password, create_access_token, decode_access_token
 from models.user import User
-from schemas.user import UserCreate, UserLogin, UserOut, Token
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from schemas.user import UserCreate, UserLogin, UserOut, UserPreferencesUpdate, Token
 from core.clerk_auth import get_current_user as get_authenticated_user  # ← rename to avoid name clash
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -102,4 +103,34 @@ async def login_user(user_data: UserLogin, db: AsyncSession = Depends(get_db)):
 @router.get("/me", response_model=UserOut)
 async def read_users_me(current_user: User = Depends(get_authenticated_user)):
     """Returns the currently authenticated user's profile."""
+    return current_user
+
+
+@router.patch("/preferences", response_model=UserOut)
+async def update_preferences(
+    payload: UserPreferencesUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_authenticated_user),
+):
+    """Updates user timezone and preferred local digest hour."""
+    if payload.timezone is not None:
+        try:
+            ZoneInfo(payload.timezone)
+        except (ZoneInfoNotFoundError, Exception):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid timezone: {payload.timezone}",
+            )
+        current_user.timezone = payload.timezone
+
+    if payload.digest_hour_local is not None:
+        if not (0 <= payload.digest_hour_local <= 23):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="digest_hour_local must be between 0 and 23",
+            )
+        current_user.digest_hour_local = payload.digest_hour_local
+
+    await db.commit()
+    await db.refresh(current_user)
     return current_user

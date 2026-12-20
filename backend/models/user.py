@@ -18,6 +18,8 @@ class User(Base):
     
     # Default timezone set to IST as requested
     timezone: Mapped[str] = mapped_column(String, default="Asia/Kolkata", nullable=False)
+    digest_hour_local: Mapped[int] = mapped_column(default=7, server_default="7", nullable=False)
+    widget_token: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
     # Clerk user ID — populated on first Clerk-authenticated request.

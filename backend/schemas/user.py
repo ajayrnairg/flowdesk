@@ -17,11 +17,16 @@ class UserLogin(BaseModel):
 class UserOut(UserBase):
     id: UUID
     is_active: bool
+    digest_hour_local: int = 7
     created_at: datetime
 
     # Pydantic v2 equivalent of orm_mode = True
     # Tells Pydantic to read data even if it's not a dict, but an ORM model
     model_config = ConfigDict(from_attributes=True)
+
+class UserPreferencesUpdate(BaseModel):
+    timezone: str | None = None
+    digest_hour_local: int | None = None
 
 class Token(BaseModel):
     access_token: str

@@ -1,5 +1,5 @@
-import KnowledgePageClient from "./page.client"
+import { redirect } from "next/navigation"
 
-export default function Page() {
-    return <KnowledgePageClient />
+export default function KnowledgeRedirectPage() {
+    redirect("/library")
 }

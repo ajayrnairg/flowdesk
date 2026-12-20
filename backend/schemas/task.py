@@ -8,8 +8,10 @@ class TaskBase(BaseModel):
     title: str = Field(..., max_length=255)
     notes: str | None = None
     priority: TaskPriority = TaskPriority.MEDIUM
+    start_date: date | None = None
     due_date: date | None = None
     is_recurring: bool = False
+    is_active: bool = True
     model_config = ConfigDict(use_enum_values=True)
 
 # Used for POST /tasks
@@ -20,9 +22,12 @@ class TaskCreate(TaskBase):
 class TaskUpdate(BaseModel):
     title: str | None = Field(None, max_length=255)
     notes: str | None = None
+    scope: TaskScope | None = None
     priority: TaskPriority | None = None
+    start_date: date | None = None
     due_date: date | None = None
     is_recurring: bool | None = None
+    is_active: bool | None = None
     model_config = ConfigDict(use_enum_values=True)
 
 # Used for PATCH /tasks/{task_id}/toggle
@@ -37,8 +42,48 @@ class TaskOut(TaskBase):
     is_done: bool
     last_completed_at: date | None = None
     parent_id: UUID | None = None
+    last_spawned_at: date | None = None
     created_at: datetime
     updated_at: datetime
 
-    # Pydantic v2 ORM mode equivalent
     model_config = ConfigDict(from_attributes=True)
+
+class RoutineDayStatus(BaseModel):
+    date: date
+    status: str  # "done" | "missed" | "pending" | "none"
+
+class RoutineOut(TaskOut):
+    total_completed: int = 0
+    current_streak: int = 0
+    recent_days: list[RoutineDayStatus] = []
+
+class PlannerOverviewOut(BaseModel):
+    user_today: date
+    today: list[TaskOut]
+    week: list[TaskOut]
+    month: list[TaskOut]
+    overdue: list[TaskOut]
+    history_count: int
+    routines_count: int
+
+class WidgetTaskItem(BaseModel):
+    id: str
+    title: str
+    priority: str
+    scope: str
+    is_done: bool
+    start_date: str | None = None
+    due_date: str | None = None
+    is_overdue: bool = False
+
+class WidgetFeedOut(BaseModel):
+    date: str
+    done_count: int
+    total_count: int
+    overdue_count: int
+    tasks: list[WidgetTaskItem]
+    updated_at: str
+
+class WidgetTokenOut(BaseModel):
+    token: str | None = None
+    feed_url: str | None = None

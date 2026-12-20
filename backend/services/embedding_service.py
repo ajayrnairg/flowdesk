@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from google import genai
+from google.genai import types
 from core.config import settings
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_message
 
@@ -8,74 +9,75 @@ logger = logging.getLogger(__name__)
 
 # Retry strategy for Gemini API rate limits (429 errors)
 gemini_retry = retry(
-    stop=stop_after_attempt(5),
-    wait=wait_exponential(multiplier=1, min=2, max=10),
+    stop=stop_after_attempt(6),
+    wait=wait_exponential(multiplier=2, min=4, max=45),
     retry=retry_if_exception_message(match="429"),
     reraise=True,
     before_sleep=lambda retry_state: logger.warning(
         f"Rate limit hit (429). Retrying attempt {retry_state.attempt_number}..."
-    )
+    ),
 )
 
-# Initialize the SDK client globally
 client = genai.Client(api_key=settings.GEMINI_API_KEY)
 
+
 @gemini_retry
+async def _embed_batch(batch: list[str]) -> list[list[float]]:
+    """
+    Embeds a single batch as SEPARATE Content objects.
+    CRITICAL: gemini-embedding-2 treats a bare `list[str]` as ONE multimodal input
+    and returns only 1 aggregated embedding! Wrapping each string in `types.Content`
+    guarantees 1 embedding per chunk.
+    """
+    contents = [types.Content(parts=[types.Part.from_text(text=t)]) for t in batch]
+    result = await client.aio.models.embed_content(
+        model=settings.EMBEDDING_MODEL,
+        contents=contents,
+        config={
+            "task_type": "RETRIEVAL_DOCUMENT",
+            "output_dimensionality": 768,
+        },
+    )
+    embeddings = [emb.values for emb in result.embeddings]
+    if len(embeddings) != len(batch):
+        raise RuntimeError(
+            f"Embedding count mismatch: sent {len(batch)} chunks, received {len(embeddings)}"
+        )
+    return embeddings
+
+
 async def embed_texts(texts: list[str]) -> list[list[float]]:
-    """
-    Generates embeddings for a batch of documents. 
-    Handles Google's 100-item batch limit and free-tier rate limits.
-    """
+    """Generates one 768-dim embedding per text chunk, respecting free-tier TPM limits."""
     if not texts:
         return []
 
-    all_embeddings = []
-    batch_size = 100  # API limit for text-embedding-004
+    all_embeddings: list[list[float]] = []
+    batch_size = 15
 
     try:
         for i in range(0, len(texts), batch_size):
-            batch = texts[i:i + batch_size]
-            
-            # task_type="RETRIEVAL_DOCUMENT" is critical here. It tells the model
-            # that this text represents the "corpus" to be searched, optimizing
-            # its vector placement to be matched against queries later.
-            result = await client.aio.models.embed_content(
-                model=settings.EMBEDDING_MODEL,
-                contents=batch,
-                config={
-                    "task_type": "RETRIEVAL_DOCUMENT",
-                    "output_dimensionality": 768
-                }
-            )
-            
-            for emb in result.embeddings:
-                all_embeddings.append(emb.values)
-            
-            # Rate limit mitigation for free tier: sleep briefly between batches
+            batch = texts[i : i + batch_size]
+            batch_embs = await _embed_batch(batch)
+            all_embeddings.extend(batch_embs)
             if i + batch_size < len(texts):
-                await asyncio.sleep(0.5)
-                
+                await asyncio.sleep(3.0)
         return all_embeddings
     except Exception as e:
         logger.error(f"Failed to embed text batch: {e}")
         raise
 
+
 @gemini_retry
 async def embed_query(query: str) -> list[float]:
-    """
-    Generates an embedding for a user search query.
-    """
+    """Generates a 768-dim query embedding optimized for retrieval."""
     try:
-        # task_type="RETRIEVAL_QUERY" is critical here. It tells the model to optimize
-        # this vector to seek out "RETRIEVAL_DOCUMENT" vectors. Mixing these up
-        # severely degrades cosine similarity quality.
         result = await client.aio.models.embed_content(
             model=settings.EMBEDDING_MODEL,
             contents=query,
             config={
                 "task_type": "RETRIEVAL_QUERY",
-                "output_dimensionality": 768
-            }
+                "output_dimensionality": 768,
+            },
         )
         return result.embeddings[0].values
     except Exception as e:

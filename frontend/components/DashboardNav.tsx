@@ -3,19 +3,14 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { BookOpen, Search, CalendarDays, Settings } from "lucide-react"
+import { BookOpen, Search, CheckSquare, Settings } from "lucide-react"
 import { UserButton } from "@clerk/nextjs"
 
 const navItems = [
     {
         label: "Planner",
         href: "/planner",
-        icon: CalendarDays,
-    },
-    {
-        label: "Knowledge",
-        href: "/knowledge",
-        icon: BookOpen,
+        icon: CheckSquare,
     },
     {
         label: "Library",
@@ -44,17 +39,19 @@ export default function DashboardNav() {
     }, [])
 
     return (
-        <nav className="sticky top-0 z-40 w-full border-b bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-            <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-1">
+        <nav className="sticky top-0 z-40 w-full border-b bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/70">
+            <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
                 <div className="flex items-center">
-                    {/* Brand */}
-                    <span className="font-bold text-lg tracking-tight select-none mr-8">
+                    <Link href="/planner" className="font-bold text-lg tracking-tight select-none mr-8">
                         FlowDesk
-                    </span>
+                    </Link>
 
                     <div className="hidden md:flex items-center gap-1">
                         {navItems.map(({ label, href, icon: Icon, hasShortcut }) => {
-                            const active = pathname.startsWith(href)
+                            const active =
+                                pathname.startsWith(href) ||
+                                (href === "/library" && pathname.startsWith("/knowledge"))
+                            const onSearch = pathname.startsWith("/search")
                             return (
                                 <Link
                                     key={href}
@@ -68,8 +65,8 @@ export default function DashboardNav() {
                                 >
                                     <Icon className="w-4 h-4 shrink-0" />
                                     <span>{label}</span>
-                                    {hasShortcut && (
-                                        <span className="ml-1.5 hidden lg:inline-flex items-center gap-0.5 text-[10px] font-medium bg-muted border border-border rounded px-1 py-0.5 text-muted-foreground leading-none opacity-70">
+                                    {hasShortcut && !onSearch && (
+                                        <span className="ml-1.5 hidden lg:inline-flex items-center gap-0.5 text-[10px] font-medium bg-muted border border-border rounded px-1 py-0.5 text-muted-foreground leading-none opacity-80">
                                             <span>{isMac ? "⌘" : "Ctrl"}</span>
                                             <span>K</span>
                                         </span>
