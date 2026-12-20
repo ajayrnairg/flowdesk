@@ -1,0 +1,43 @@
+# Keeps the free-tier Upstash Redis database active so it is never deleted
+# by Upstash's 14-day inactivity policy.
+# Calls Upstash REST API directly: ZERO Render hours, ZERO Neon CU-hours.
+
+name: Keep Upstash Redis Alive
+
+on:
+  schedule:
+    # Runs every 3 days at 03:00 UTC (~10 commands/month out of 500,000 free)
+    - cron: "0 3 */3 * *"
+  workflow_dispatch: # allows manual test from GitHub Actions tab
+
+jobs:
+  ping-redis:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Ping Upstash Redis
+        env:
+          UPSTASH_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+        run: |
+          if [ -z "$UPSTASH_URL" ] || [ -z "$UPSTASH_TOKEN" ]; then
+            echo "Missing UPSTASH_REDIS_REST_URL or UPSTASH_REDIS_REST_TOKEN secret"
+            exit 1
+          fi
+
+          BASE_URL="${UPSTASH_URL%/}"
+          RESPONSE=$(curl -s -w "\n%{http_code}" \
+            -H "Authorization: Bearer $UPSTASH_TOKEN" \
+            "$BASE_URL/ping")
+
+          BODY=$(echo "$RESPONSE" | head -n -1)
+          CODE=$(echo "$RESPONSE" | tail -n 1)
+
+          echo "HTTP $CODE: $BODY"
+
+          if [ "$CODE" -ne 200 ]; then
+            echo "Redis ping failed with HTTP $CODE"
+            exit 1
+          fi
+
+          echo "Upstash Redis keepalive succeeded."

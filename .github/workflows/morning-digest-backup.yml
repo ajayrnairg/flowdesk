@@ -1,15 +1,12 @@
-# This is a BACKUP trigger for the morning digest.
-# Primary trigger: UptimeRobot pings `/check-and-send` every 5 minutes.
-# This workflow runs only if that fails, acting as a safety net.
+# Backup trigger for the daily morning digest.
+# Uses the X-Notification-Token header required by routers/notifications.py.
 
 name: Morning Digest Backup
 
 on:
   schedule:
-    # Runs at 01:20 UTC (07:50 AM IST)
+    # Runs daily at 01:20 UTC (06:50 AM IST)
     - cron: "20 1 * * *"
-  push:
-    branches: [ master ]
   workflow_dispatch: # allows manual trigger from GitHub UI
 
 jobs:
@@ -18,18 +15,29 @@ jobs:
 
     steps:
       - name: Trigger morning digest API
+        env:
+          BACKEND_URL: ${{ secrets.BACKEND_URL }}
+          NOTIFICATION_SECRET: ${{ secrets.NOTIFICATION_SECRET }}
         run: |
-          echo "Sending backup morning digest request..."
+          if [ -z "$BACKEND_URL" ] || [ -z "$NOTIFICATION_SECRET" ]; then
+            echo "Missing BACKEND_URL or NOTIFICATION_SECRET secret"
+            exit 1
+          fi
+
+          BASE_URL="${BACKEND_URL%/}"
+          echo "Sending morning digest request..."
 
           RESPONSE_CODE=$(curl -s -o response_body.json -w "%{http_code}" \
-            -X POST "${{ secrets.BACKEND_URL }}/notifications/send-digest?token=${{ secrets.NOTIFICATION_SECRET }}")
+            -X POST \
+            -H "X-Notification-Token: $NOTIFICATION_SECRET" \
+            "$BASE_URL/notifications/send-digest")
 
           echo "Response status: $RESPONSE_CODE"
           echo "Response body: $(cat response_body.json)"
 
           if [ "$RESPONSE_CODE" -ne 200 ]; then
-            echo "❌ Request failed with status $RESPONSE_CODE"
+            echo "Request failed with status $RESPONSE_CODE"
             exit 1
           fi
 
-          echo "✅ Morning digest triggered successfully"
+          echo "Morning digest triggered successfully."
