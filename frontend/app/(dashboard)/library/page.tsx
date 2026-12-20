@@ -277,6 +277,7 @@ function UnifiedLibraryContent() {
                         size="sm"
                         variant="outline"
                         className="gap-1.5"
+                        aria-label="Paste text note"
                         onClick={() => {
                             setAddTab("note")
                             setAddOpen(true)
