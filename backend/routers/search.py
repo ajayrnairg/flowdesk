@@ -15,7 +15,13 @@ from models.knowledge import KnowledgeItem, Collection
 from schemas.search import SearchRequest, SearchResponse, SearchSource, GroupedSearchSource
 from services.search_service import hybrid_search
 from services.synthesis_service import synthesise_answer
-from services.cache_service import get_cached_search, cache_search_result, invalidate_user_search_cache
+from services.cache_service import (
+    get_cached_search,
+    cache_search_result,
+    invalidate_user_search_cache,
+    check_rate_limit,
+    get_cache_stats,
+)
 from services.rag_indexer import index_knowledge_item
 
 logger = logging.getLogger(__name__)
@@ -33,6 +39,15 @@ async def perform_search(
     Performs hybrid semantic + keyword (FTS + title/URL/tags) search against the user's
     knowledge base, diversifies across documents, and synthesizes a cited answer.
     """
+    # Rate limit protects Gemini free-tier quota (20 queries/min per user; fails open if Redis down)
+    allowed, retry_after = check_rate_limit(f"search:{current_user.id}", limit=20, window_seconds=60)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Rate limit exceeded. Try again in {retry_after}s.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     start = time.monotonic()
 
     cached_data = await get_cached_search(current_user.id, request.query, request.content_type)
@@ -97,6 +112,12 @@ async def perform_search(
     asyncio.create_task(_safe_cache())
 
     return response
+
+
+@router.get("/cache-stats")
+async def read_cache_stats(current_user: User = Depends(get_current_user)):
+    """Returns Redis search cache hit/miss observability stats for the current user."""
+    return get_cache_stats(current_user.id)
 
 
 @router.get("/suggestions")

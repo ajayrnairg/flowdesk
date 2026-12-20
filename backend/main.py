@@ -86,7 +86,16 @@ app.include_router(knowledge.router)
 app.include_router(collections_router)
 app.include_router(search.router)
 
+from services.cache_service import maybe_keepalive_redis
+
+
 @app.api_route("/health", methods=["GET", "HEAD"], tags=["System"])
 async def health_check():
-    """Simple health check endpoint."""
+    """
+    Lightweight health check for UptimeRobot.
+    NEVER queries Neon Postgres (keeps Neon scaled to zero at 0 CU-hours).
+    Sends a throttled Redis keepalive at most once every 12h (~60 cmds/month)
+    so Upstash free-tier DBs are never deleted for inactivity.
+    """
+    maybe_keepalive_redis()
     return {"status": "ok"}

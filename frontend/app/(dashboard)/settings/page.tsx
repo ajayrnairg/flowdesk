@@ -59,19 +59,28 @@ export default function SettingsPage() {
     const [reindexingAll, setReindexingAll] = useState(false)
     const [reprocessing, setReprocessing] = useState(false)
     const [sendingDigest, setSendingDigest] = useState(false)
+    const [cacheStats, setCacheStats] = useState<{
+        redis_connected: boolean
+        hits: number
+        misses: number
+        hit_rate_pct: number
+        ttl_days: number
+    } | null>(null)
 
     const loadSettings = useCallback(async () => {
         try {
             const api = await getAuthenticatedApi()
-            const [meRes, widgetRes] = await Promise.all([
+            const [meRes, widgetRes, cacheRes] = await Promise.all([
                 api.get("/auth/me"),
                 api.get<WidgetTokenOut>("/tasks/widget-token"),
+                api.get("/search/cache-stats").catch(() => null),
             ])
             if (meRes.data?.timezone) setTimezone(meRes.data.timezone)
             if (meRes.data?.digest_hour_local !== undefined) {
                 setDigestHour(String(meRes.data.digest_hour_local))
             }
             setWidgetData(widgetRes.data)
+            if (cacheRes?.data) setCacheStats(cacheRes.data)
         } catch {
             // non-fatal
         }
@@ -358,19 +367,35 @@ export default function SettingsPage() {
                         Maintenance actions for search indexing, failed saves, and email digests.
                     </CardDescription>
                 </CardHeader>
-                <CardContent className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="outline" onClick={handleReindexAll} disabled={reindexingAll} className="gap-1.5">
-                        <RefreshCw className={`w-4 h-4 ${reindexingAll ? "animate-spin" : ""}`} />
-                        {reindexingAll ? "Re-indexing..." : "Re-index All for Search"}
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={handleReprocess} disabled={reprocessing} className="gap-1.5">
-                        <RefreshCw className={`w-4 h-4 ${reprocessing ? "animate-spin" : ""}`} />
-                        {reprocessing ? "Retrying..." : "Retry Failed Saves"}
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={handleSendDigest} disabled={sendingDigest} className="gap-1.5">
-                        <Mail className="w-4 h-4" />
-                        {sendingDigest ? "Sending..." : "Send Test Digest"}
-                    </Button>
+                <CardContent className="space-y-4">
+                    <div className="flex flex-wrap gap-2">
+                        <Button size="sm" variant="outline" onClick={handleReindexAll} disabled={reindexingAll} className="gap-1.5">
+                            <RefreshCw className={`w-4 h-4 ${reindexingAll ? "animate-spin" : ""}`} />
+                            {reindexingAll ? "Re-indexing..." : "Re-index All for Search"}
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={handleReprocess} disabled={reprocessing} className="gap-1.5">
+                            <RefreshCw className={`w-4 h-4 ${reprocessing ? "animate-spin" : ""}`} />
+                            {reprocessing ? "Retrying..." : "Retry Failed Saves"}
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={handleSendDigest} disabled={sendingDigest} className="gap-1.5">
+                            <Mail className="w-4 h-4" />
+                            {sendingDigest ? "Sending..." : "Send Test Digest"}
+                        </Button>
+                    </div>
+                    {cacheStats && (
+                        <p className="text-xs text-slate-500 border-t pt-3">
+                            Search cache:{" "}
+                            {cacheStats.redis_connected ? (
+                                <span className="text-slate-700 font-medium">
+                                    Connected · {cacheStats.ttl_days}d TTL · {cacheStats.hits} hits / {cacheStats.misses} misses ({cacheStats.hit_rate_pct}% hit rate)
+                                </span>
+                            ) : (
+                                <span className="text-amber-600 font-medium">
+                                    Offline (running uncached — restore Redis to enable)
+                                </span>
+                            )}
+                        </p>
+                    )}
                 </CardContent>
             </Card>
         </div>
