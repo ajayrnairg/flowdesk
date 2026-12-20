@@ -14,7 +14,7 @@ cd backend
 .\venv\Scripts\python.exe -m uvicorn main:app --reload
 ```
 
-### 2. Frontend (Next.js 14)
+### 2. Frontend (Next.js 16)
 ```powershell
 # Navigate to frontend directory
 cd frontend
@@ -69,9 +69,11 @@ To ensure that backend changes don't trigger frontend builds (and vice versa), c
 
 ---
 
-## 🔖 Bookmarklet
-The latest bookmarklet code is stored in `BOOKMARKLET.js`. 
-To use it:
-1. Create a new bookmark in your browser.
-2. Name it "FlowDesk Save".
-3. Paste the minified code from `BOOKMARKLET.js` into the URL field.
+## 🔖 Bookmarklet & Mobile Sharing
+- **Desktop:** The latest bookmarklet code is in `BOOKMARKLET.js` (also copyable from **Settings** inside FlowDesk).
+- **Android PWA & Widget:** Install FlowDesk from Chrome (**Add to Home screen**) to get icon shortcuts (`Today`, `Add Note`, `Search`) and Share Sheet integration (`/save`). Generate a private read-only widget feed URL in **Settings** to plug into **KWGT** or **HTTP Shortcuts**.
+
+## ⚙️ GitHub Actions Secrets
+Configure these in **GitHub → Settings → Secrets and variables → Actions**:
+- `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN` — used by `.github/workflows/keepalive-redis.yml` (pings Upstash every 3 days to prevent 14-day inactivity deletion without touching Render/Neon).
+- `BACKEND_URL` & `NOTIFICATION_SECRET` — used by `.github/workflows/morning-digest-backup.yml` (daily `01:20 UTC` / `06:50 AM IST` digest via `X-Notification-Token` header).

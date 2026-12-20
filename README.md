@@ -5,12 +5,12 @@ FlowDesk is a full-stack application built to solve my own context-switching pro
 
 ## 🚀 Key Features & Technical Highlights
 
-* **🧠 AI-Powered Knowledge Base (RAG):** Natural language semantic search powered by Google Gemini 1.5 Flash and `text-embedding-004`. Uses Postgres + `pgvector` with HNSW indexing instead of a managed vector database to keep infrastructure simple and tightly coupled to user data.
-* **📥 Omni-Source Ingestion Pipeline:** 100% free-tier background extraction pipeline handling 6 distinct content types (Articles, YouTube, GitHub Repos, Twitter, LinkedIn, PDFs). Uses `asyncio` background tasks to keep the main event loop unblocked.
-* **✅ Multi-Horizon Task Planning:** Organize tasks across daily, weekly, and monthly scopes. Fully optimized N+2 query architecture for rendering complex dashboards without database strain.
-* **🔔 Resilient Notification Engine:** Smart morning digests sent via Resend (Email) and Web Push (VAPID). Triggered by an external UptimeRobot cron job guarded by a strictly idempotent, time-window-gated endpoint (with GitHub Actions as a fallback).
-* **⚡ Production-Ready Backend Patterns:** Built with `asyncpg` + SQLAlchemy 2.0. Features strict ownership-scoped database queries, Alembic migrations, cache-aside Redis implementation, and connection pooling tailored for NeonDB serverless cold starts.
-* **💸 Zero-Cost Architecture:** The entire system is architected to run reliably on the free tiers of Vercel, Render, Neon, Upstash, and Google AI Studio. 
+* **🧠 Hybrid AI Knowledge Base (RAG v2):** Combines `pgvector` HNSW cosine similarity with Postgres `tsvector` GIN full-text search and item-level keyword matching (title/URL/tags/summary), fused via **Reciprocal Rank Fusion (RRF)** with per-document diversity capping. Powered by `gemini-2.5-flash` and `models/gemini-embedding-2` (768-dim per-chunk `types.Content` embeddings).
+* **📥 Unified Library & Omni-Source Ingestion:** Single merged `Library` (`All` / `Shelves` / `Queue`) supporting 7 content types (Articles, YouTube, GitHub Repos, Twitter/X, LinkedIn, PDFs, and **pasted Markdown Notes**) plus an **In-App Reader / Editor Drawer**.
+* **✅ Frictionless Multi-Horizon Planner:** 2-second inline Quick Add, `Start / Scheduled Date` quick chips + optional `Deadline`, calm **Overdue Triage** inside `Today`, SQL `CASE` priority sorting (`HIGH → MEDIUM → LOW`), cadence-aware duplicate-proof **Routines** with 14-day streaks, and URL-synced tabs.
+* **📱 PWA & Android Home-Screen Widget Feed:** Installable PWA with icon `shortcuts`, Android `share_target` (routed to `/save`), Web Push (VAPID), and a revocable read-only `/tasks/widget-feed?token=...` JSON endpoint for **KWGT / HTTP Shortcuts**.
+* **⚡ Production-Ready Redis & Backend Patterns:** Built with `asyncpg` + SQLAlchemy 2.0 (`sqlalchemy[asyncio]`, `greenlet`). Features **30-day versioned Upstash Redis search cache** with O(1) version-bump invalidation, atomic fixed-window **rate limiting**, hit/miss observability stats, and strict ownership-scoped queries.
+* **💸 Zero-Cost Architecture:** Designed for the free tiers of Vercel, Render, Neon (scaled to zero — `/health` never queries Postgres), Upstash (kept alive via a **GitHub Actions** cron hitting Upstash `/ping` every 3 days), Resend, and Google AI Studio.
 
 ---
 
@@ -22,7 +22,7 @@ FlowDesk relies on a decoupled frontend/backend architecture, utilizing serverle
 graph TD
     %% Subgraphs / Groupings
     subgraph Client
-        Browser["User Browser (Next.js 14 / Vercel)"]
+        Browser["User Browser / PWA (Next.js 16 / Vercel)"]
     end
 
     subgraph AuthLayer [Auth Layer]
@@ -34,18 +34,18 @@ graph TD
     end
 
     subgraph DataLayer [Data Layer]
-        Neon["NeonDB (Postgres + pgvector)"]
-        Redis["Upstash Redis (Cache)"]
+        Neon["NeonDB (Postgres + pgvector + FTS GIN)"]
+        Redis["Upstash Redis (30d Cache + Rate Limit)"]
     end
 
     subgraph ExtServices [External Services]
-        Extractors["Content Extractors<br/>(Jina, YouTube, GitHub, pdfplumber)"]
-        Gemini["Google Gemini API<br/>(text-embedding-004 & gemini-1.5-flash)"]
+        Extractors["Content Extractors<br/>(Jina, YouTube, GitHub, pypdf)"]
+        Gemini["Google Gemini API<br/>(gemini-embedding-2 & gemini-2.5-flash)"]
         Notifiers["Notification Services<br/>(Resend & Web Push VAPID)"]
     end
 
     subgraph Scheduling
-        Cron["UptimeRobot / GitHub Actions"]
+        Cron["GitHub Actions (Digest + Redis Keepalive)"]
     end
 
     %% 1. Auth Flow
@@ -93,13 +93,14 @@ graph TD
 
 | Domain | Technologies |
 | :--- | :--- |
-| **Frontend** | Next.js 14 (App Router), TypeScript, Tailwind CSS, shadcn/ui |
-| **Backend** | FastAPI, Python 3.11, Pydantic v2 |
-| **Database & ORM** | PostgreSQL (NeonDB), `pgvector`, SQLAlchemy 2.0 (Async), Alembic |
-| **AI / NLP** | LangChain, Google Gemini API (`1.5-flash`, `text-embedding-004`) |
-| **Caching** | Upstash Redis (Serverless REST API) |
-| **Extraction** | Jina AI Reader, YouTube Transcript API, `pdfplumber` |
-| **Infrastructure** | Vercel (Web), Render (API), Clerk (Auth), Resend (Email) |
+| **Frontend** | Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS v4, shadcn/ui |
+| **Backend** | FastAPI, Python 3.11+, Pydantic v2 |
+| **Database & ORM** | PostgreSQL (NeonDB), `pgvector` (HNSW), FTS `tsvector` (GIN), SQLAlchemy 2.0 (`asyncio` + `greenlet`), Alembic |
+| **AI / NLP** | LangChain text splitters, Google Gemini API (`gemini-2.5-flash`, `models/gemini-embedding-2`) |
+| **Caching & Limiting** | Upstash Redis (Serverless REST API — 30d versioned cache, rate limiter, hit/miss stats) |
+| **Extraction** | Jina AI Reader, YouTube Transcript API, GitHub REST API, `pypdf` |
+| **Scheduling & CI** | GitHub Actions (`ci.yml`, `morning-digest-backup.yml`, `keepalive-redis.yml`) |
+| **Infrastructure** | Vercel (Web/PWA), Render (API), Clerk (Auth), Resend (Email), Web Push (VAPID) |
 
 ---
 
@@ -172,8 +173,9 @@ CREATE EXTENSION IF NOT EXISTS vector;
 | `VAPID_PRIVATE_KEY` | Web Push private key | Generate via `pywebpush` | Yes |
 | `VAPID_PUBLIC_KEY` | Web Push public key | Generate via `pywebpush` | Yes |
 | `VAPID_CLAIM_EMAIL` | Web Push claim email | Generate yourself | Yes |
-| `GEMINI_API_KEY` | Gemini AI key | Google AI Studio | Yes |
 | `GITHUB_TOKEN` | Fine-grained PAT for scraping repo READMEs | GitHub Settings | No |
+| `CLERK_JWT_SIGNING_KEY` | Clerk RS256 public PEM key | Clerk Dashboard | Yes |
+| `EMBEDDING_MODEL` | Defaults to `models/gemini-embedding-2` | Config default | No |
 
 ### Frontend (`frontend/.env.local`)
 
@@ -214,8 +216,11 @@ flowdesk/
 **1. `pgvector` over managed vector databases (Pinecone, Weaviate)**
 For a personal knowledge base, creating a dedicated cluster on a vector DB introduces unnecessary network latency, infrastructure complexity, and potential synchronization issues (e.g., if a user deletes a row, you must ensure the vector DB cascades the delete). By using the `pgvector` extension in NeonDB with an HNSW index, vector data lives right alongside relational data. This allows for strict foreign-key constraints, automatic cascade deletions, and unified ownership scoping (`WHERE user_id = ?`) before the ANN (Approximate Nearest Neighbor) search executes.
 
-**2. UptimeRobot + Idempotency over Native Cron / Celery Beat**
-Running a 24/7 worker node (like Celery Beat) specifically to fire a morning digest cron job breaks the "zero-cost" architectural constraint, as free-tier PaaS environments sleep. Instead, I configured UptimeRobot to ping a specific FastAPI endpoint every 10 minutes. The endpoint validates a shared secret, checks if the current time falls inside the "Morning" window, and uses a Postgres `NotificationLog` table to guarantee idempotency. This effectively mimics a highly reliable cron job in a serverless environment.
+**2. GitHub Actions Keepalive & Scheduled Digest over Always-On Workers**
+Running a 24/7 worker node breaks the zero-cost constraint, and constantly pinging `/health` from UptimeRobot burns Render instance-hours (and risks waking Neon if any route touches Postgres). Instead:
+- `/health` performs **zero database queries** (so Neon stays asleep at 0 CU-hours when idle) and throttles an optional Redis keepalive to at most once every 12h.
+- `.github/workflows/keepalive-redis.yml` pings Upstash's REST API directly every **3 days** (~10 commands/month out of 500k free) to prevent Upstash's **14-day inactivity deletion** — with **0 Render hours** and **0 Neon CU-hours**.
+- `.github/workflows/morning-digest-backup.yml` triggers `POST /notifications/send-digest` daily using the `X-Notification-Token` header.
 
 **3. FastAPI + Python for the Backend**
 While Next.js API routes or Spring Boot are excellent for standard CRUD, Python's ecosystem is simply unmatched for AI/ML and web scraping. Using FastAPI provided the performance of an asynchronous framework (via `asyncpg` and `asyncio.to_thread`) while giving native, first-class access to libraries like `google-generativeai`, `youtube-transcript-api`, and `pdfplumber`. 

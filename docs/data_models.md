@@ -8,7 +8,7 @@
 
 FlowDesk uses **PostgreSQL** (hosted on NeonDB) with:
 - **SQLAlchemy 2.0** (async) as the ORM
-- **Alembic** for schema migrations (15 migrations and counting)
+- **Alembic** for schema migrations (16 migrations, head `c1f4a2e8b901`)
 - **pgvector** extension for storing and querying 768-dimensional embeddings
 - All primary keys are **UUID v4** (not integer sequences)
 - All timestamps are **timezone-aware UTC**
@@ -25,6 +25,8 @@ erDiagram
         string email UK
         string hashed_password
         string timezone
+        int digest_hour_local
+        string widget_token UK
         bool is_active
         string clerk_user_id UK
         datetime created_at
@@ -37,10 +39,12 @@ erDiagram
         text notes
         enum scope
         enum priority
+        date start_date
         date due_date
         bool is_done
         date last_completed_at
         bool is_recurring
+        bool is_active
         UUID parent_id FK
         date last_spawned_at
         datetime created_at
@@ -144,6 +148,8 @@ The root entity. Every other table belongs to a user. Auth is handled by Clerk, 
 | `email` | String | Unique, indexed |
 | `hashed_password` | String | bcrypt via passlib (legacy; Clerk handles auth now) |
 | `timezone` | String | Default: `"Asia/Kolkata"` |
+| `digest_hour_local` | Integer | Default: `7` (preferred local digest hour) |
+| `widget_token` | String(64) | Nullable, unique, indexed (`ix_users_widget_token`). Revocable read-only token for Android KWGT / HTTP Shortcuts widget feed |
 | `is_active` | Boolean | Default: `True` |
 | `clerk_user_id` | String(255) | Nullable. Set on first Clerk-auth'd request. Unique constraint `uq_users_clerk_user_id` |
 | `created_at` | DateTime(tz) | UTC timestamp |
@@ -169,10 +175,12 @@ Personal task management. Supports scoped planning (daily/weekly/monthly), prior
 | `notes` | Text | Optional |
 | `scope` | Enum | `DAILY` / `WEEKLY` / `MONTHLY` |
 | `priority` | Enum | `LOW` / `MEDIUM` / `HIGH`. Default: `MEDIUM` |
-| `due_date` | Date | Optional |
+| `start_date` | Date | Optional. Scheduled / "when I'll work on it" date |
+| `due_date` | Date | Optional hard deadline |
 | `is_done` | Boolean | Default: `False` |
 | `last_completed_at` | Date | Tracks when the task was last checked off |
 | `is_recurring` | Boolean | Default: `False` |
+| `is_active` | Boolean | Default: `True` (allows pausing recurring templates without losing history) |
 | `parent_id` | UUID FK (self) | → `tasks.id` SET NULL. Template task for recurring spawns |
 | `last_spawned_at` | Date | When the last child was spawned from a recurring template |
 | `created_at` | DateTime(tz) | |
@@ -181,6 +189,7 @@ Personal task management. Supports scoped planning (daily/weekly/monthly), prior
 **Indexes**:
 - `ix_tasks_user_id_scope` — composite on `(user_id, scope)` for filtered list queries
 - `ix_tasks_user_id_is_done` — composite on `(user_id, is_done)` for completion filters
+- `uq_tasks_recurring_instance` — Postgres partial unique index on `(parent_id, start_date) WHERE parent_id IS NOT NULL AND start_date IS NOT NULL` (prevents duplicate recurring spawns under concurrent requests)
 
 **Design notes**:
 - Recurring tasks use a **parent-child pattern**: the parent task (`is_recurring=True`) is a template. The application spawns child tasks from it on a schedule. `parent_id` is a self-referential FK.
@@ -202,7 +211,7 @@ The core knowledge base entity. Stores a saved piece of content — a URL, PDF, 
 | `summary` | Text | AI-generated summary (Gemini) |
 | `cover_image_url` | String | Optional thumbnail |
 | `estimated_read_minutes` | Integer | Calculated from word count |
-| `content_type` | String | `article` / `youtube` / `github` / `twitter` / `linkedin` / `pdf` |
+| `content_type` | String | `article` / `youtube` / `github` / `twitter` / `linkedin` / `pdf` / `note` |
 | `tags` | String[] | PostgreSQL ARRAY of strings |
 | `status` | String | `pending` / `processing` / `done` / `failed` |
 | `is_processed` | Boolean | `True` once ingestion pipeline completes |
@@ -244,6 +253,8 @@ Stores text chunks from a `KnowledgeItem` along with their **768-dimensional vec
 - `ix_kc_user_id` — B-tree on `user_id` (pre-filter before ANN scan)
 - `ix_kc_knowledge_item_id` — B-tree on `knowledge_item_id` (for deletion/re-embedding)
 - `ix_kc_embedding_hnsw` — **HNSW vector index** created via raw SQL in Alembic migration (cannot be declared in SQLAlchemy `__table_args__`)
+- `ix_kc_chunk_tsv` — **GIN full-text index** on `to_tsvector('english', chunk_text)` for Hybrid Search v2 (created in `c1f4a2e8b901`)
+- `ix_ki_search_tsv` — **GIN full-text index** on `knowledge_items` (`title || summary || raw_text`) for item-level keyword fusion (created in `c1f4a2e8b901`)
 
 **Vector index decision — HNSW over IVFFlat**:
 
@@ -334,7 +345,7 @@ Stores browser Web Push (VAPID) subscriptions. One row per browser/device. Allow
 |---|---|---|
 | `TaskScope` | `DAILY`, `WEEKLY`, `MONTHLY` | `tasks.scope` |
 | `TaskPriority` | `LOW`, `MEDIUM`, `HIGH` | `tasks.priority` |
-| `ContentType` | `article`, `youtube`, `github`, `twitter`, `linkedin`, `pdf` | `knowledge_items.content_type` |
+| `ContentType` | `article`, `youtube`, `github`, `twitter`, `linkedin`, `pdf`, `note` | `knowledge_items.content_type` |
 | `ItemStatus` | `pending`, `processing`, `done`, `failed` | `knowledge_items.status` |
 | `ReadStatus` | `UNREAD`, `READING`, `DONE` | `knowledge_items.read_status` |
 
@@ -361,6 +372,7 @@ Alembic migrations in chronological order (newest last):
 | `a66bc8c79bc2` | Add `is_priority` to `knowledge_items` |
 | `9bc887899219` | Add `last_spawned_at` to tasks |
 | `f0f00a1360d6` | Backfill `is_default` for existing collections |
+| `c1f4a2e8b901` | Add `tasks.start_date`, `tasks.is_active`, `users.digest_hour_local`, `users.widget_token`, partial unique index `uq_tasks_recurring_instance`, and Postgres FTS GIN indexes (`ix_kc_chunk_tsv`, `ix_ki_search_tsv`) |
 
 ---
 

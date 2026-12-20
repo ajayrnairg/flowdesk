@@ -38,19 +38,18 @@ app/
 └── (dashboard)/                    ← Route GROUP — no URL segment, just shared layout
     ├── layout.tsx                  ← Dashboard shell: DashboardNav + MobileBottomNav + Toaster + SW registration
     ├── planner/
-    │   └── page.tsx                ← Task management (client component, ~15KB)
+    │   └── page.tsx                ← Redesigned Planner (Quick Add, Overdue Triage, Routines, History)
     ├── knowledge/
-    │   ├── page.tsx                ← Thin server shell — renders page.client.tsx
-    │   └── page.client.tsx         ← Knowledge base UI (client component, ~11KB)
+    │   └── page.tsx                ← Clean redirect to /library
     ├── library/
-    │   ├── page.tsx                ← Collections overview (client component, ~8KB)
-    │   └── [collection_id]/        ← Dynamic route: individual collection view
+    │   ├── page.tsx                ← Unified Library hub (All Grid / Shelves / Queue + Paste Note + Reader)
+    │   └── [collection_id]/        ← Dynamic route: individual collection view (fixed memoized useApi)
     ├── search/
-    │   └── page.tsx                ← Semantic search UI (client component, ~8KB)
+    │   └── page.tsx                ← Hybrid RAG v2 search (dynamic chips, clickable [1] citations, grouped items)
     ├── settings/
-    │   └── page.tsx                ← User settings: push notification setup (~1KB)
+    │   └── page.tsx                ← Timezone, digest hour, Push, Android widget feed, Bookmarklet, Maintenance + cache stats
     └── save/
-        └── page.tsx                ← Bookmarklet landing page (~6KB)
+        └── page.tsx                ← Bookmarklet & Android share_target landing page
 ```
 
 ### What the `(dashboard)` Route Group Does
@@ -131,13 +130,16 @@ else redirect("/sign-in")
 export function useApi() {
   const { getToken } = useAuth()
 
-  const authenticatedApi = async () => {
+  // Memoized with useCallback so consumers can safely list it in useEffect deps
+  const authenticatedApi = useCallback(async () => {
     const token = await getToken({ template: "flowdesk" })
     if (token) {
       api.defaults.headers.common["Authorization"] = `Bearer ${token}`
+    } else {
+      delete api.defaults.headers.common["Authorization"]
     }
     return api
-  }
+  }, [getToken])
 
   return { api: authenticatedApi }
 }
@@ -280,16 +282,18 @@ Each file encapsulates all API calls for one backend module. They use the shared
 
 ```
 components/
-├── DashboardNav.tsx              ← Top nav bar (sticky, desktop md+), Clerk UserButton
+├── DashboardNav.tsx              ← Top nav bar (4 items: Planner, Library, Search, Settings), Clerk UserButton
 │
 ├── tasks/
-│   ├── TaskCard.tsx              ← Individual task row with checkbox, priority badge, edit/delete
-│   ├── AddTaskDialog.tsx         ← Dialog to create a new task (react-hook-form + Zod)
-│   └── EditTaskDialog.tsx        ← Dialog to edit existing task
+│   ├── TaskCard.tsx              ← Priority left accent bar (visible on mobile), relative dates, safe Delete popover
+│   ├── AddTaskDialog.tsx         ← Start Date chips + optional Deadline (+3d/+1w/+1m) + Repeat automatically
+│   └── EditTaskDialog.tsx        ← Scope switcher, proper default calendar month, pause/resume for routines
 │
 ├── knowledge/
-│   ├── KnowledgeItemCard.tsx     ← Knowledge item card (cover image, type badge, status, read progress)
-│   └── AddUrlDialog.tsx          ← Dialog for URL input or PDF upload
+│   ├── AddKnowledgeDialog.tsx    ← Unified 3-tab composer (URL / Paste Text / PDF) + smart URL detection
+│   ├── ItemReaderDrawer.tsx      ← In-app Reader/Editor (AI summary, body, tags, status, star, re-index, delete)
+│   ├── KnowledgeItemCard.tsx     ← Legacy card (includes `note` type support)
+│   └── AddUrlDialog.tsx          ← Legacy URL dialog
 │
 ├── library/
 │   ├── LibraryItemCard.tsx       ← Item card in collection shelf view (read status, type icon)
@@ -339,8 +343,9 @@ FlowDesk uses **no global state manager** (no Redux, Zustand, React Query, or Co
 
 | Feature | Implementation |
 |---|---|
-| App manifest | `public/manifest.json` (referenced in root `layout.tsx`) |
-| Service worker | `public/sw.js` — registered via `lib/push.ts → registerServiceWorker()` |
+| App manifest | `public/manifest.json` (with `shortcuts` for Today/Add Note/Search & Android `share_target` → `/save`) |
+| Service worker | `public/sw.js` — registered via `lib/push.ts → registerServiceWorker()` (default notification URL `/planner`) |
+| Android widget | Read-only token-scoped `/tasks/widget-feed?token=...` JSON feed for **KWGT / HTTP Shortcuts** (managed in Settings) |
 | SW registration | Triggered in `(dashboard)/layout.tsx` `useEffect` on every page load |
 | Push notifications | VAPID via `lib/push.ts` — full flow: permission → subscribe → save to backend |
 | Theme color | `#0f172a` (dark slate, in `viewport` export of root layout) |

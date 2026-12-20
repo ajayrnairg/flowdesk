@@ -68,18 +68,19 @@ backend/
 ├── services/             # Business logic layer (AI, ingestion, email, push, etc.)
 │   ├── ingestion_orchestrator.py   # Orchestrates content ingestion pipeline
 │   ├── embedding_service.py        # Gemini embeddings for vector search
-│   ├── rag_indexer.py              # RAG indexing (chunk → embed → store)
-│   ├── search_service.py           # Semantic search logic
-│   ├── chunking_service.py         # Text chunking via LangChain
+│   ├── rag_indexer.py              # Contextualized RAG indexing (clean → chunk → embed → store → bust cache)
+│   ├── search_service.py           # Hybrid search (pgvector + Postgres FTS + item keyword RRF)
+│   ├── content_cleaner.py          # Title & markdown/boilerplate cleanup + excerpt formatter
+│   ├── chunking_service.py         # Text chunking via LangChain + metadata header formatting
 │   ├── digest_orchestrator.py      # Daily digest orchestration
-│   ├── digest_query.py             # Queries knowledge for digest content
+│   ├── digest_query.py             # Queries active non-template tasks & unread items for digest
 │   ├── email_service.py            # Resend email sending
 │   ├── push_service.py             # Web Push / VAPID notifications
-│   ├── gemini_summariser.py        # Gemini-based summarisation
-│   ├── synthesis_service.py        # AI synthesis of knowledge chunks
+│   ├── gemini_summariser.py        # Gemini 2.5 Flash summarisation + auto-title generation
+│   ├── synthesis_service.py        # AI synthesis with inline [1]/[2] source citations
 │   ├── collection_service.py       # Knowledge collection management
-│   ├── auto_collection_service.py  # Auto-tagging content into collections
-│   ├── cache_service.py            # Upstash Redis caching
+│   ├── auto_collection_service.py  # Auto-routes content into default collections (incl. Notes)
+│   ├── cache_service.py            # Upstash Redis: 30d versioned cache, rate limiter, stats, keepalive
 │   ├── content_detector.py         # Detects content type (PDF, YouTube, GitHub, URL)
 │   ├── jina_extractor.py           # Extracts web content via Jina AI
 │   ├── github_extractor.py         # Extracts GitHub repo content
@@ -122,12 +123,12 @@ frontend/
 │   ├── sign-up/              # Clerk-powered sign-up page
 │   └── (dashboard)/          # Route group — all protected pages share DashboardLayout
 │       ├── layout.tsx        # 🔑 Dashboard shell: nav, mobile bottom bar, toaster, service worker
-│       ├── planner/          # Task planning page
-│       ├── knowledge/        # Knowledge base page (add/view knowledge items)
-│       ├── library/          # Collections / saved content library
-│       ├── search/           # Semantic search page
-│       ├── save/             # Bookmarklet save landing page
-│       └── settings/         # User settings (push notifications, preferences)
+│       ├── planner/          # Redesigned Planner (Quick Add, Overdue Triage, Routines streaks, History)
+│       ├── knowledge/        # Redirects cleanly to /library (legacy bookmark compatibility)
+│       ├── library/          # Merged Library hub (All Grid / Shelves / Reading Queue + Reader Drawer)
+│       ├── search/           # Hybrid RAG v2 search with clickable [1] citations & grouped results
+│       ├── save/             # Bookmarklet & Android share_target landing page
+│       └── settings/         # Timezone, digest hour, Push, Android widget feed, Bookmarklet, Maintenance
 ├── components/
 │   ├── DashboardNav.tsx      # Top navigation bar (desktop)
 │   ├── tasks/                # Task-related UI components
@@ -144,9 +145,10 @@ frontend/
 │   ├── library.ts            # Library/collections API call functions
 │   ├── search.ts             # Search API call functions
 │   ├── push.ts               # PWA push notification registration logic
-│   └── utils.ts              # cn() utility (clsx + tailwind-merge)
+│   ├── dates.ts              # Local timezone-safe YYYY-MM-DD & relative date helpers
+│   ├── utils.ts              # cn() utility (clsx + tailwind-merge)
 ├── hooks/
-│   └── useApi.ts             # Generic API hook wrapper
+│   └── useApi.ts             # Memoized (useCallback) Clerk JWT Axios wrapper
 ├── types/                    # TypeScript type definitions
 ├── public/                   # Static assets, PWA icons, service worker
 ├── middleware.ts             # 🔐 Route protection via Clerk middleware

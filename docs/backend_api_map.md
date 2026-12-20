@@ -55,7 +55,7 @@ Authorization: Bearer <clerk_jwt>
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET/HEAD` | `/health` | ❌ None | Returns `{"status": "ok"}`. Used by UptimeRobot for uptime monitoring. **Does not touch the DB** (by design — avoids waking NeonDB). |
+| `GET/HEAD` | `/health` | ❌ None | Returns `{"status": "ok"}`. **Never queries NeonDB** (keeps Neon scaled to zero at 0 CU-hours). Also runs a throttled 12h Upstash Redis keepalive ping (`maybe_keepalive_redis`). |
 
 ---
 
@@ -65,7 +65,8 @@ Authorization: Bearer <clerk_jwt>
 |---|---|---|---|
 | `POST` | `/auth/register` | ❌ None | ~~**DEPRECATED**~~ — Password-based registration. Clerk handles this now. Kept for backwards compatibility only. |
 | `POST` | `/auth/login` | ❌ None | ~~**DEPRECATED**~~ — Password-based login returning a JWT. Clerk handles this now. |
-| `GET` | `/auth/me` | ✅ Clerk JWT | Returns the current user's profile (`UserOut` schema). The Clerk dependency auto-creates the user on first call. |
+| `GET` | `/auth/me` | ✅ Clerk JWT | Returns the current user's profile (`UserOut` schema, incl. `timezone` & `digest_hour_local`). Auto-creates the user on first call. |
+| `PATCH` | `/auth/preferences` | ✅ Clerk JWT | Updates `timezone` (validated via `ZoneInfo`) and `digest_hour_local` (`0–23`). |
 
 > ⚠️ `/auth/register` and `/auth/login` are marked `deprecated=True` in FastAPI, which adds a strikethrough in `/docs`. Do not use these for new code.
 
@@ -77,25 +78,31 @@ All routes require Clerk JWT auth. Ownership is enforced by `get_task_or_fail()`
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/tasks` | ✅ | List all tasks. On every call, **recurring tasks are spawned** if `last_spawned_at != today`. Query params: `scope` (`DAILY`/`WEEKLY`/`MONTHLY`), `is_done` (bool), `is_history` (bool). |
-| `POST` | `/tasks` | ✅ | Create a new task. **Case-insensitive duplicate check** on title — rejects if a task with the same title already exists for this user. |
-| `PATCH` | `/tasks/{task_id}` | ✅ | Partial update of `title`, `notes`, `priority`, `due_date`. Uses `exclude_unset=True` so only sent fields are updated. |
-| `PATCH` | `/tasks/{task_id}/toggle` | ✅ | Explicitly set `is_done`. When set to `True`, also sets `last_completed_at = today`. |
-| `DELETE` | `/tasks/{task_id}` | ✅ | Hard delete. Returns `204 No Content`. |
+| `GET` | `/tasks/overview` | ✅ | Single-call Planner payload: spawns due recurring instances safely, returns `{ user_today, today, week, month, overdue, history_count, routines_count }`. |
+| `GET` | `/tasks/routines` | ✅ | Returns recurring master templates (`is_recurring=True`) with `total_completed`, `current_streak`, and `recent_days` (14-day progress dots). |
+| `GET` | `/tasks/widget-token` | ✅ | Returns current user's revocable read-only widget token & feed URL. |
+| `POST` | `/tasks/widget-token/rotate` | ✅ | Generates or rotates the read-only Android widget token. |
+| `DELETE` | `/tasks/widget-token` | ✅ | Revokes the widget token immediately (`204`). |
+| `GET` | `/tasks/widget-feed?token=...` | 🔑 Widget Token | Cookie-free, read-only JSON feed (`date`, `done_count`, `total_count`, `overdue_count`, `tasks[]`) for **Android KWGT / HTTP Shortcuts**. |
+| `GET` | `/tasks` | ✅ | List tasks (spawns due cadence-aware recurring instances first). Query params: `scope` (`DAILY`/`WEEKLY`/`MONTHLY`), `is_done`, `is_history`. |
+| `POST` | `/tasks` | ✅ | Create task or routine (`start_date`, optional `due_date`, `is_recurring`, `is_active`). Duplicate title check only blocks **active undone** tasks in the same scope (never blocks completed History tasks). |
+| `PATCH` | `/tasks/{task_id}` | ✅ | Partial update of `title`, `notes`, `scope`, `priority`, `start_date`, `due_date`, `is_recurring`, `is_active`. |
+| `PATCH` | `/tasks/{task_id}/toggle` | ✅ | Set `is_done`. Sets `last_completed_at = user_today` when done (clears when undone). |
+| `DELETE` | `/tasks/{task_id}` | ✅ | Hard delete (`204`). |
 
-**Recurring task spawning logic** (runs inside `GET /tasks`):
+**Recurring task spawning logic** (cadence-aware, duplicate-proof):
 ```
-1. Load all master tasks where is_recurring=True for this user
-2. For each master:
-   - Skip if last_spawned_at == today
-   - Check if a child already exists for today (safety net)
-   - If not: create a new Task instance (is_recurring=False, parent_id=master.id, due_date=today)
-   - Set master.last_spawned_at = today
-3. Commit all new instances
-4. Continue to normal list query
+1. Compute user's local `today` via ZoneInfo(user.timezone)
+2. Load active masters (is_recurring=True AND is_active=True)
+3. Determine period_start:
+   - DAILY   → today
+   - WEEKLY  → Monday of current ISO week
+   - MONTHLY → 1st of current month
+4. Skip if last_spawned_at >= period_start OR child already exists for (parent_id, period_start)
+5. Insert child (backed by partial unique index uq_tasks_recurring_instance)
 ```
 
-**Default sort order** (non-history): Incomplete first → High priority first → Due date soonest first (nulls last).
+**Default sort order** (non-history): Incomplete first → SQL `CASE` priority (`HIGH=0`, `MEDIUM=1`, `LOW=2`) → Due date earliest → Start date earliest.
 
 ---
 
@@ -106,14 +113,16 @@ All routes require Clerk JWT. Ownership enforced by `_get_item_or_404()` helper.
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `POST` | `/knowledge` | ✅ | Ingest a URL. Fast-fails for `twitter`/`linkedin` (returns `use_bookmarklet`). Otherwise creates a `KnowledgeItem` (status=`pending`) and fires `run_ingestion_pipeline` as a **background task**. Returns `202 Accepted` immediately. |
-| `POST` | `/knowledge/bookmarklet` | ✅ | Ingest pre-selected text from the browser bookmarklet. Text is already extracted, so only `run_summary_only` (Gemini) runs in background. |
-| `POST` | `/knowledge/upload-pdf` | ✅ | Upload a PDF file. Synchronously extracts text (fast), then `run_summary_only` runs in background. Rejects files > 10MB or non-PDF MIME types. |
-| `POST` | `/knowledge/reprocess` | ✅ | Admin/debug endpoint. Retries all `failed`/`pending`/`processing` items for the current user. |
-| `GET` | `/knowledge` | ✅ | List all knowledge items. Query params: `content_type`, `item_status`, `is_priority` (bool), `q` (title search, case-insensitive ilike). Ordered by `created_at DESC`. |
-| `GET` | `/knowledge/{item_id}` | ✅ | Get one item. **Side effect**: updates `last_opened_at = now()` on every fetch. |
-| `PATCH` | `/knowledge/{item_id}` | ✅ | Update user-editable fields: `title`, `tags`, `read_status`. Auto-sets `read_at = now()` on first transition to `DONE`. |
-| `DELETE` | `/knowledge/{item_id}` | ✅ | Hard delete item. `CollectionItem` join rows cascade automatically. |
-| `PATCH` | `/knowledge/{item_id}/read-status` | ✅ | Dedicated read-progress endpoint. Sets `read_status` + `last_opened_at`. Sets `read_at` once on first `DONE` transition. |
+| `POST` | `/knowledge/note` | ✅ | Ingest long pasted text / Markdown notes (`content_type="note"`). Auto-generates title if blank, summarises, auto-collects, and RAG-indexes in background. Bumps search cache version. |
+| `POST` | `/knowledge/bookmarklet` | ✅ | Ingest text from bookmarklet / Android share sheet. Always runs **server-side** `detect_content_type(url)` + `clean_title()`. |
+| `POST` | `/knowledge/upload-pdf` | ✅ | Upload PDF (max 10MB). Synchronously extracts text (`pypdf`), then `run_summary_only` in background. |
+| `POST` | `/knowledge/reprocess` | ✅ | Retries failed/pending/processing items (runs `run_summary_only` for `pdf`/`note`/`twitter`/`linkedin` with `raw_text`, full pipeline otherwise). |
+| `GET` | `/knowledge` | ✅ | List items (`content_type`, `item_status`, `is_priority`, `read_status`, full-field `q` search across `title`, `summary`, `raw_text`, `url`, and `tags`). |
+| `GET` | `/knowledge/{item_id}` | ✅ | Get one item (incl. `raw_text`). Updates `last_opened_at`. |
+| `PATCH` | `/knowledge/{item_id}` | ✅ | Edit `title`, `url`, `raw_text`, `summary`, `tags`, `read_status` (`UNREAD`/`READING`/`DONE`), `is_priority`. Auto-reindexes & invalidates search cache if searchable fields change. |
+| `POST` | `/knowledge/{item_id}/reindex` | ✅ | Synchronously re-indexes one item and invalidates search cache. |
+| `DELETE` | `/knowledge/{item_id}` | ✅ | Hard delete item + cascade joins/chunks + invalidate search cache. |
+| `PATCH` | `/knowledge/{item_id}/read-status` | ✅ | Set `read_status` (`UNREAD`/`READING`/`DONE`) + `last_opened_at` (+ `read_at` on first `DONE`). |
 
 **Background task session safety**: Background tasks cannot reuse the request's DB session (it closes when the HTTP response is sent). A new `AsyncSessionLocal()` is opened inside the background task:
 ```python
@@ -138,7 +147,7 @@ All routes require Clerk JWT. Ownership enforced by `_get_collection_or_404()` �
 | `GET` | `/collections/{collection_id}/items` | ✅ | List items in a collection, optionally filtered by `read_status`. UNREAD items sorted first. Handles virtual Priority List. |
 | `POST` | `/collections/{collection_id}/items` | ✅ | Link an existing `KnowledgeItem` to a collection. Rejects duplicates (`409`). |
 | `DELETE` | `/collections/{collection_id}/items/{item_id}` | ✅ | Unlink item from collection (**item is not deleted**, only the `CollectionItem` join row). |
-| `GET` | `/collections/library/overview` | ✅ | **Performance-critical aggregation** for the Library page. Loads everything in **exactly 2 DB queries** (1: collections + counts, 2: all items via IN clause), assembles in Python. Returns top-10 items per collection preview. Injects virtual "Priority List" at position 0 if the user has priority items. |
+| `GET` | `/collections/library/overview` | ✅ | **Performance-critical aggregation** (`<= 4` DB queries, zero N+1). Computes **true deduplicated** `total_items` / `total_unread` across all user items (no double-counting across overlapping collections) and hides empty default type shelves. Injects virtual "Priority List" at position 0 if present. |
 
 > ⚠️ **Route ordering gotcha**: `GET /collections/library/overview` must be registered before `GET /collections/{collection_id}`, otherwise FastAPI would match `"library"` as a UUID and return a 422 error. The file-level ordering handles this correctly.
 
@@ -172,8 +181,11 @@ UptimeRobot pings GET /notifications/check-and-send every 5 min
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/search` | ✅ Clerk JWT | Semantic search over user's knowledge base with AI-synthesised answer. Cache-aside via Upstash Redis. |
-| `GET` | `/search/reindex/{item_id}` | ✅ Clerk JWT | Force synchronous re-embedding + indexing of one item. Used for items saved before the RAG pipeline was deployed. |
+| `POST` | `/search` | ✅ Clerk JWT | **Hybrid RAG v2** search (`pgvector` + Postgres `tsvector` FTS + title/URL/tag keyword matching via RRF) with per-item diversity cap (max 2 chunks/item), optional `content_type` filter, **20 req/min Redis rate limiter** (`429`), and **30-day versioned Redis cache**. Returns `answer` (with `[1]`/`[2]` citations), `sources`, and `grouped_sources`. |
+| `GET` | `/search/suggestions` | ✅ Clerk JWT | Dynamic search suggestion chips derived from the user's actual tags, custom collections, and saved titles. |
+| `GET` | `/search/cache-stats` | ✅ Clerk JWT | Lightweight Redis observability stats: `{ redis_connected, hits, misses, hit_rate_pct, ttl_days }`. |
+| `GET` | `/search/reindex/{item_id}` | ✅ Clerk JWT | Synchronous re-index of one item + search cache invalidation. |
+| `POST` | `/search/reindex-all` | ✅ Clerk JWT | Re-indexes all items for the current user using contextualized Hybrid RAG v2 chunking. |
 
 **Search pipeline** (inside `POST /search`):
 ```

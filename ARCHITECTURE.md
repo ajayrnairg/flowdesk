@@ -8,7 +8,7 @@ This document details the system design and technology choices for FlowDesk.
 graph TD
     %% Subgraphs / Groupings
     subgraph Client
-        Browser["User Browser (Next.js 14 / Vercel)"]
+        Browser["User Browser / PWA (Next.js 16 / Vercel)"]
     end
 
     subgraph AuthLayer [Auth Layer]
@@ -20,18 +20,18 @@ graph TD
     end
 
     subgraph DataLayer [Data Layer]
-        Neon["NeonDB (Postgres + pgvector)"]
-        Redis["Upstash Redis (Cache)"]
+        Neon["NeonDB (Postgres + pgvector + FTS GIN)"]
+        Redis["Upstash Redis (30d Cache + Rate Limit)"]
     end
 
     subgraph ExtServices [External Services]
-        Extractors["Content Extractors<br/>(Jina, YouTube, GitHub, pdfplumber)"]
-        Gemini["Google Gemini API<br/>(text-embedding-004 & gemini-1.5-flash)"]
+        Extractors["Content Extractors<br/>(Jina, YouTube, GitHub, pypdf)"]
+        Gemini["Google Gemini API<br/>(gemini-embedding-2 & gemini-2.5-flash)"]
         Notifiers["Notification Services<br/>(Resend & Web Push VAPID)"]
     end
 
     subgraph Scheduling
-        Cron["UptimeRobot / GitHub Actions"]
+        Cron["GitHub Actions (Digest + Redis Keepalive)"]
     end
 
     %% 1. Auth Flow
@@ -80,6 +80,8 @@ graph TD
 | **Database** | **NeonDB + pgvector** | avoids separate vector DB, joins between relational and vector data are trivial SQL, free tier includes pgvector |
 | **API Framework** | **FastAPI over Spring Boot** | native Python AI ecosystem integration, async-first, 10x less boilerplate for this type of API |
 | **Web Ingestion** | **Jina AI Reader over Playwright** | zero memory overhead on Render's 512MB dyno, handles JS rendering server-side, no maintenance |
-| **Job Scheduling** | **UptimeRobot over APScheduler** | decoupled from Render's sleep cycle, stateless backend (important for free tier reliability) |
+| **Search Retrieval** | **Hybrid RRF (`pgvector` + FTS `tsvector` + keyword)** | Guarantees exact terms & titles (e.g. `system-design-primer`) are found alongside semantic matches; capped at 2 chunks/doc for diversity |
+| **Job Scheduling** | **GitHub Actions over UptimeRobot/APScheduler** | Direct Upstash `/ping` every 3 days prevents 14-day inactivity deletion with **0 Render hours** and **0 Neon CU-hours**; daily digest uses `X-Notification-Token` header |
 | **Email Service** | **Resend over SendGrid** | 100 emails/day free with a modern API, better developer experience |
-| **Cache Store** | **Upstash Redis over Redis Cloud** | serverless REST API fits perfectly in Render's stateless dyno model |
+| **Cache Store** | **Upstash Redis (30d versioned TTL)** | Serverless REST API fits Render; O(1) `search_ver:{user_id}` invalidation makes 30-day TTL safe + atomic rate limiting protects Gemini free-tier quota |
+| **Mobile Widgets** | **Token-scoped `/tasks/widget-feed` JSON** | Standard PWAs cannot ship native OS widgets; Android KWGT / HTTP Shortcuts consume this revocable read-only feed |

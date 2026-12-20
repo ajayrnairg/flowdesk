@@ -240,6 +240,7 @@ Every saved item is automatically filed into a default collection by content typ
 | `github` | 💻 Repos & Docs | `#6B7280` (grey) |
 | `twitter` / `linkedin` | 💬 Social Saves | `#8B5CF6` (purple) |
 | `pdf` | 📄 PDFs | `#F97316` (orange) |
+| `note` | 📝 Notes | `#10B981` (emerald) |
 
 **Logic**: `get_or_create_default_collection()` checks if the collection already exists (SELECT first) before creating — safe for concurrent calls. `auto_add_to_collection()` wraps everything in `try/except` so a failure here never breaks the ingestion.
 
@@ -288,14 +289,15 @@ Errors here are caught and logged — they do **not** fail the overall ingestion
 
 ```python
 splitter = RecursiveCharacterTextSplitter(
-    chunk_size=800,          # ~200 tokens — safe for 2048 token model limit
-    chunk_overlap=150,       # context continuity at chunk boundaries
-    separators=["\n\n", "\n", ". ", " ", ""]  # paragraph → sentence → word → char
+    chunk_size=1000,         # ~250 tokens — richer semantic context
+    chunk_overlap=180,       # context continuity at chunk boundaries
+    separators=["\n\n", "\n", ". ", " ", ""]
 )
 ```
 
-- Texts under 800 chars are returned as a single chunk
-- Post-processing: strips whitespace, filters chunks < 50 chars (noise)
+- Boilerplate cleaned first via `content_cleaner.clean_text_for_indexing()` (strips markdown badges/links/URLs and YouTube nav boilerplate).
+- Ultra-large docs (e.g., 150k-char repos) are evenly sampled up to **60 chunks** to stay within free-tier TPM limits while covering the whole document.
+- Before embedding, `format_chunk_for_embedding()` prepends `Title | Type | Tags | Source` while storing clean `chunk_text` in DB for readable display.
 
 ---
 
@@ -304,10 +306,13 @@ splitter = RecursiveCharacterTextSplitter(
 **File**: `backend/services/embedding_service.py`
 
 ```python
-# For document chunks (during indexing):
+# CRITICAL: Wrap each chunk as a separate `types.Content` object!
+# gemini-embedding-2 treats a bare `list[str]` as ONE multimodal item
+# and returns only 1 aggregated embedding for the entire batch.
+contents = [types.Content(parts=[types.Part.from_text(text=t)]) for t in batch]
 embed_content(
     model="models/gemini-embedding-2",   # EMBEDDING_MODEL setting
-    contents=batch,                       # list of chunk strings
+    contents=contents,
     config={
         "task_type": "RETRIEVAL_DOCUMENT",  # ← critical: optimises for corpus storage
         "output_dimensionality": 768
@@ -315,10 +320,9 @@ embed_content(
 )
 ```
 
-- Batches up to **100 texts per API call** (Gemini's batch limit)
-- 500ms sleep between batches for free-tier rate limiting
-- Retries on 429 with exponential backoff (tenacity)
-- `task_type="RETRIEVAL_DOCUMENT"` vs `"RETRIEVAL_QUERY"` matters — mixing them degrades cosine similarity quality
+- Batches of **15 chunks** per call with **3s pacing** between batches to stay under the 30k TPM free-tier ceiling
+- Asserts `len(embeddings) == len(batch)` so dropped chunks can never happen silently again
+- Retries up to 6× on `429` with exponential backoff (`tenacity`)
 
 ---
 
@@ -327,7 +331,8 @@ embed_content(
 | Entry Point | Route | Extraction | Background Task |
 |---|---|---|---|
 | **URL** | `POST /knowledge` | Runs in background | `run_ingestion_pipeline` (full: extract + summarise + index) |
-| **Bookmarklet** | `POST /knowledge/bookmarklet` | Text already sent by browser | `run_summary_only` (summarise + index only) |
+| **Paste Text / Note** | `POST /knowledge/note` | User-supplied text/Markdown | `run_summary_only` (auto-title if blank + summarise + index) |
+| **Bookmarklet / Share** | `POST /knowledge/bookmarklet` | Text sent by browser / Android share sheet | `run_summary_only` (server-side `detect_content_type` + summarise + index) |
 | **PDF upload** | `POST /knowledge/upload-pdf` | `extract_pdf_text()` — synchronous during request | `run_summary_only` (summarise + index only) |
 
 ---
@@ -384,29 +389,26 @@ User submits form → handleSearch()
 
 ---
 
-### Step 3 — Semantic Search
+### Step 3 — Hybrid Search (RRF)
 
 **File**: `backend/services/search_service.py`
 
 ```
-a. Embed the query:
-   embed_query(query)                               [embedding_service.py]
-   task_type="RETRIEVAL_QUERY"   ← matches against RETRIEVAL_DOCUMENT vectors
+1. Run 3 retrieval signals (gracefully degrades if vector/FTS fails):
+   a. Vector search (pgvector HNSW cosine distance, LIMIT 30)
+   b. Postgres FTS (websearch_to_tsquery + ts_rank_cd via GIN index, LIMIT 30)
+   c. Item-level keyword search (ILIKE across title, url, tags, summary, raw_text, LIMIT 20)
 
-b. ANN search with pgvector:
-   SELECT knowledge_chunks, cosine_distance(embedding, query_vector) AS distance
-   WHERE user_id = ?                               ← pre-filter via B-tree index
-   AND embedding IS NOT NULL
-   ORDER BY distance ASC                           ← HNSW index kicks in here
-   LIMIT 5
+2. Fuse scores with Reciprocal Rank Fusion (RRF, k=60)
+   + boost chunks whose parent item matched keyword search directly
 
-c. N+1 prevention: collect unique knowledge_item_ids from results
-   → Single IN query to fetch parent KnowledgeItem metadata
-   → Build {id: item} map for O(1) lookups
+3. Diversity cap: max 2 chunks per knowledge_item_id so one long doc
+   can never monopolize results
 
-d. Format: return list of dicts with chunk_text, distance, item_title,
-   item_url, item_content_type, chunk_excerpt (200 chars)
-   similarity_score = round(1.0 - distance, 4)    ← router converts distance→similarity
+4. Output:
+   - Up to 10 diverse chunks labeled [1], [2]... for Gemini synthesis
+   - Up to 12 grouped parent items (`grouped_sources`) with clean plain-text
+     excerpts and `match_type` ("hybrid" | "keyword" | "semantic")
 ```
 
 **Why cosine distance works**: Both RETRIEVAL_DOCUMENT and RETRIEVAL_QUERY vectors are unit-normalised by Gemini, so cosine distance and dot product are equivalent. Lower distance = higher similarity.
@@ -453,14 +455,17 @@ response = gemini-2.5-flash.generate_content(prompt)
 **File**: `backend/services/cache_service.py`
 
 ```
-Cache key format: "search:{user_id}:{md5(query.lower().strip())}"
-TTL: 3600 seconds (1 hour)
-Client: Upstash Redis REST (HTTP-based, serverless-friendly — no persistent TCP connections)
+Cache key format: "search:{user_id}:v{ver}:{md5(query|type=...)}"
+TTL: 2,592,000 seconds (30 days)
+Invalidation: O(1) INCR on `search_ver:{user_id}` on every create / edit / delete / re-index
+Rate limiter: Fixed-window atomic INCR + EXPIRE (20 AI searches/min per user, fails open)
+Stats: `stats:{user_id}:search_hits` & `stats:{user_id}:search_misses` (exposed via GET /search/cache-stats)
+Keepalive:
+  - Primary: GitHub Actions `.github/workflows/keepalive-redis.yml` pings Upstash REST `/ping` every 3 days (0 Render hrs, 0 Neon CU-hrs)
+  - Secondary: Throttled 12h keepalive in `/health` (no DB ping)
+Client: Upstash Redis REST (HTTP-based, serverless-friendly)
 
-Read path: redis.get(key) → json.loads(value) → return dict
-Write path: json.dumps(result, default=str) → redis.set(key, value, ex=3600)
-
-Both paths are fully silent on failure (try/except + logger.warning only).
+All Redis paths are fail-silent so outages never break Search.
 ```
 
 ---
@@ -542,6 +547,8 @@ Stuck items can be retried via:
 | **Chunk deletion on re-index** | `rag_indexer.py` deletes all existing chunks before creating new ones — safe for re-ingestion, but means there's a brief window with no chunks. |
 | **Embedding task_type mismatch** | Documents use `RETRIEVAL_DOCUMENT`; queries use `RETRIEVAL_QUERY`. Mixing these silently degrades search quality. |
 | **Cache excludes took_ms/cached** | These metadata fields are excluded from the Redis payload so they remain accurate when re-hydrated from cache. |
+| **Embedding batching (`gemini-embedding-2`)** | Passing a bare `list[str]` returns **1** averaged embedding for the whole batch. Always wrap each string in `types.Content(parts=[types.Part.from_text(text=t)])`. |
+| **Upstash 14-day inactivity deletion** | Free Redis DBs are deleted after 14 days with 0 commands. `.github/workflows/keepalive-redis.yml` pings Upstash every 3 days without waking Render or Neon. |
 | **Auto-collection is non-blocking** | Wrapped in `try/except` — a failure here never aborts ingestion. |
 
 ---
