@@ -43,6 +43,8 @@ alembic downgrade -1
 alembic history --verbose
 ```
 
+> **Production rule:** CI runs on SQLite, while `backend/render.yaml` runs `alembic upgrade head` on Render builds. For schema or breaking API changes, follow the **expand-and-contract** workflow in [CONTRIBUTING.md](CONTRIBUTING.md) (test on Postgres/Neon branch before merging to `master`).
+
 ---
 
 ## 🚀 Deployment Optimization
