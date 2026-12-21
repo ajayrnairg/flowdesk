@@ -5,8 +5,8 @@ from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import case, func, or_
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from sqlalchemy import case, func, or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
@@ -23,8 +23,11 @@ from schemas.task import (
     TaskOut,
     TaskToggle,
     TaskUpdate,
+    WidgetCounts,
     WidgetFeedOut,
+    WidgetTaskCreate,
     WidgetTaskItem,
+    WidgetTaskUpdate,
     WidgetTokenOut,
 )
 
@@ -343,10 +346,13 @@ async def rotate_widget_token(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Generates or rotates a revocable read-only token for Android widgets (KWGT / HTTP Shortcuts)."""
+    """Generates or rotates a revocable task-scoped token for the Android widget."""
     token = secrets.token_urlsafe(32)
-    current_user.widget_token = token
+    await db.execute(
+        update(User).where(User.id == current_user.id).values(widget_token=token)
+    )
     await db.commit()
+    current_user.widget_token = token
     base_url = str(request.base_url).rstrip("/")
     return WidgetTokenOut(
         token=token,
@@ -359,69 +365,253 @@ async def revoke_widget_token(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    current_user.widget_token = None
+    await db.execute(
+        update(User).where(User.id == current_user.id).values(widget_token=None)
+    )
     await db.commit()
+    current_user.widget_token = None
+
+
+async def _get_user_by_widget_token(
+    token: str | None,
+    x_widget_token: str | None,
+    db: AsyncSession,
+) -> User:
+    """
+    Authenticates scoped Android widget requests via either `X-Widget-Token` header
+    (preferred — keeps token out of URL logs) or `?token=` query parameter
+    (backward-compatible with KWGT / HTTP Shortcuts).
+    Strictly scoped to task endpoints only.
+    """
+    raw = (x_widget_token or token or "").strip()
+    if len(raw) < 16:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid widget token",
+        )
+    user = (await db.execute(select(User).where(User.widget_token == raw))).scalar_one_or_none()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or revoked widget token",
+        )
+    return user
+
+
+def _task_to_widget_item(t: Task, today: date) -> WidgetTaskItem:
+    return WidgetTaskItem(
+        id=str(t.id),
+        title=t.title,
+        notes=t.notes,
+        priority=t.priority.value if hasattr(t.priority, "value") else str(t.priority),
+        scope=t.scope.value if hasattr(t.scope, "value") else str(t.scope),
+        is_done=t.is_done,
+        start_date=t.start_date.isoformat() if t.start_date else None,
+        due_date=t.due_date.isoformat() if t.due_date else None,
+        is_overdue=_is_task_overdue(t, today),
+    )
 
 
 @router.get("/widget-feed", response_model=WidgetFeedOut)
 async def get_widget_feed(
-    token: str = Query(..., min_length=16, description="Scoped read-only widget token"),
+    token: str | None = Query(None, description="Scoped widget token (prefer X-Widget-Token header)"),
+    x_widget_token: str | None = Header(None, alias="X-Widget-Token"),
+    scope: TaskScope = Query(TaskScope.DAILY, description="Scope tab to return tasks for"),
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Lightweight, cookie-free JSON endpoint for Android home-screen widgets
-    (e.g., HTTP Shortcuts or KWGT). Strictly read-only and scoped by widget_token.
+    Cookie-free JSON endpoint for the FlowDesk Android widget (and KWGT / HTTP Shortcuts).
+    Supports Today / Week / Month scopes and returns counts for all tabs.
     """
-    user = (await db.execute(select(User).where(User.widget_token == token))).scalar_one_or_none()
-    if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or revoked widget token")
-
+    user = await _get_user_by_widget_token(token, x_widget_token, db)
     today = await _spawn_recurring_instances(user, db)
+    week_start = today - timedelta(days=today.weekday())
+    month_start = today.replace(day=1)
 
     stmt = (
         select(Task)
         .where(Task.user_id == user.id, Task.is_recurring == False)
-        .order_by(Task.is_done.asc(), _priority_sort_expr().asc(), Task.due_date.asc().nulls_last())
+        .order_by(
+            Task.is_done.asc(),
+            _priority_sort_expr().asc(),
+            Task.due_date.asc().nulls_last(),
+            Task.start_date.asc().nulls_last(),
+            Task.created_at.desc(),
+        )
     )
     all_tasks = (await db.execute(stmt)).scalars().all()
 
-    today_items: list[WidgetTaskItem] = []
+    daily_open = 0
+    weekly_open = 0
+    monthly_open = 0
     overdue_count = 0
+
+    selected_items: list[WidgetTaskItem] = []
     done_count = 0
 
     for t in all_tasks:
         overdue = _is_task_overdue(t, today)
-        if overdue:
+        if not t.is_done and overdue:
             overdue_count += 1
-        include_in_today = (
-            (t.scope == TaskScope.DAILY and (t.start_date is None or t.start_date >= today) and (not t.is_done or t.last_completed_at == today or t.start_date == today))
-            or (t.is_done and t.last_completed_at == today)
-            or (not t.is_done and t.due_date == today)
-        )
-        if include_in_today:
+
+        # Bucket open counts across scopes
+        if not t.is_done:
+            if t.scope == TaskScope.DAILY and (t.start_date is None or t.start_date >= today):
+                daily_open += 1
+            elif t.scope == TaskScope.WEEKLY:
+                weekly_open += 1
+            elif t.scope == TaskScope.MONTHLY:
+                monthly_open += 1
+
+        # Decide whether task belongs in requested scope view
+        include = False
+        if scope == TaskScope.DAILY:
+            if t.is_done:
+                include = (t.last_completed_at == today) or (t.scope == TaskScope.DAILY and t.start_date == today)
+            else:
+                include = (
+                    (t.scope == TaskScope.DAILY and (t.start_date is None or t.start_date >= today))
+                    or (t.due_date == today)
+                )
+        elif scope == TaskScope.WEEKLY:
+            if t.is_done:
+                include = t.scope == TaskScope.WEEKLY and t.start_date is not None and t.start_date >= week_start
+            else:
+                include = t.scope == TaskScope.WEEKLY
+        elif scope == TaskScope.MONTHLY:
+            if t.is_done:
+                include = t.scope == TaskScope.MONTHLY and t.start_date is not None and t.start_date >= month_start
+            else:
+                include = t.scope == TaskScope.MONTHLY
+
+        if include:
             if t.is_done:
                 done_count += 1
-            today_items.append(
-                WidgetTaskItem(
-                    id=str(t.id),
-                    title=t.title,
-                    priority=t.priority.value if hasattr(t.priority, "value") else str(t.priority),
-                    scope=t.scope.value if hasattr(t.scope, "value") else str(t.scope),
-                    is_done=t.is_done,
-                    start_date=t.start_date.isoformat() if t.start_date else None,
-                    due_date=t.due_date.isoformat() if t.due_date else None,
-                    is_overdue=overdue,
-                )
-            )
+            selected_items.append(_task_to_widget_item(t, today))
 
     return WidgetFeedOut(
         date=today.isoformat(),
+        scope=scope.value if hasattr(scope, "value") else str(scope),
         done_count=done_count,
-        total_count=len(today_items),
+        total_count=len(selected_items),
         overdue_count=overdue_count,
-        tasks=today_items[:10],
+        counts=WidgetCounts(
+            daily=daily_open,
+            weekly=weekly_open,
+            monthly=monthly_open,
+            overdue=overdue_count,
+        ),
+        tasks=selected_items[:30],
         updated_at=datetime.now(timezone.utc).isoformat(),
     )
+
+
+@router.post("/widget-tasks", response_model=WidgetTaskItem, status_code=status.HTTP_201_CREATED)
+async def widget_create_task(
+    payload: WidgetTaskCreate,
+    token: str | None = Query(None),
+    x_widget_token: str | None = Header(None, alias="X-Widget-Token"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Creates a task directly from the Android widget popup."""
+    user = await _get_user_by_widget_token(token, x_widget_token, db)
+    today = _get_user_today(user)
+    clean_title = payload.title.strip()
+    if not clean_title:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Title cannot be empty.")
+
+    existing_stmt = select(Task).where(
+        Task.user_id == user.id,
+        Task.scope == payload.scope,
+        Task.is_done == False,
+        func.lower(Task.title) == func.lower(clean_title),
+    )
+    if (await db.execute(existing_stmt)).scalar_one_or_none():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"An active task titled '{clean_title}' already exists in this view.",
+        )
+
+    start_dt = payload.start_date or _period_start_for_scope(payload.scope, today)
+    new_task = Task(
+        user_id=user.id,
+        title=clean_title,
+        notes=(payload.notes.strip() if payload.notes and payload.notes.strip() else None),
+        scope=payload.scope,
+        priority=payload.priority,
+        start_date=start_dt,
+        due_date=payload.due_date,
+        is_recurring=False,
+        is_active=True,
+    )
+    db.add(new_task)
+    await db.commit()
+    await db.refresh(new_task)
+    return _task_to_widget_item(new_task, today)
+
+
+@router.patch("/widget-tasks/{task_id}", response_model=WidgetTaskItem)
+async def widget_update_task(
+    task_id: UUID,
+    payload: WidgetTaskUpdate,
+    token: str | None = Query(None),
+    x_widget_token: str | None = Header(None, alias="X-Widget-Token"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Updates a task from the Android widget popup."""
+    user = await _get_user_by_widget_token(token, x_widget_token, db)
+    task = await get_task_or_fail(task_id, user, db)
+    today = _get_user_today(user)
+
+    update_data = payload.model_dump(exclude_unset=True)
+    if "title" in update_data and update_data["title"] is not None:
+        cleaned = update_data["title"].strip()
+        if not cleaned:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Title cannot be empty.")
+        update_data["title"] = cleaned
+    if "notes" in update_data and update_data["notes"] is not None:
+        update_data["notes"] = update_data["notes"].strip() or None
+
+    for key, value in update_data.items():
+        setattr(task, key, value)
+
+    await db.commit()
+    await db.refresh(task)
+    return _task_to_widget_item(task, today)
+
+
+@router.patch("/widget-tasks/{task_id}/toggle", response_model=WidgetTaskItem)
+async def widget_toggle_task(
+    task_id: UUID,
+    payload: TaskToggle,
+    token: str | None = Query(None),
+    x_widget_token: str | None = Header(None, alias="X-Widget-Token"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Toggles task completion straight from the Android home-screen widget checkbox."""
+    user = await _get_user_by_widget_token(token, x_widget_token, db)
+    task = await get_task_or_fail(task_id, user, db)
+    today = _get_user_today(user)
+
+    task.is_done = payload.is_done
+    task.last_completed_at = today if payload.is_done else None
+    await db.commit()
+    await db.refresh(task)
+    return _task_to_widget_item(task, today)
+
+
+@router.delete("/widget-tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def widget_delete_task(
+    task_id: UUID,
+    token: str | None = Query(None),
+    x_widget_token: str | None = Header(None, alias="X-Widget-Token"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Deletes a task from the Android widget popup."""
+    user = await _get_user_by_widget_token(token, x_widget_token, db)
+    task = await get_task_or_fail(task_id, user, db)
+    await db.delete(task)
+    await db.commit()
 
 
 @router.get("", response_model=list[TaskOut])

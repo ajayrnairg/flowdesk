@@ -69,6 +69,7 @@ class PlannerOverviewOut(BaseModel):
 class WidgetTaskItem(BaseModel):
     id: str
     title: str
+    notes: str | None = None
     priority: str
     scope: str
     is_done: bool
@@ -76,13 +77,39 @@ class WidgetTaskItem(BaseModel):
     due_date: str | None = None
     is_overdue: bool = False
 
+class WidgetCounts(BaseModel):
+    daily: int = 0
+    weekly: int = 0
+    monthly: int = 0
+    overdue: int = 0
+
 class WidgetFeedOut(BaseModel):
     date: str
+    scope: str = "DAILY"
     done_count: int
     total_count: int
     overdue_count: int
+    counts: WidgetCounts = WidgetCounts()
     tasks: list[WidgetTaskItem]
     updated_at: str
+
+class WidgetTaskCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=255)
+    notes: str | None = None
+    scope: TaskScope = TaskScope.DAILY
+    priority: TaskPriority = TaskPriority.MEDIUM
+    start_date: date | None = None
+    due_date: date | None = None
+    model_config = ConfigDict(use_enum_values=True)
+
+class WidgetTaskUpdate(BaseModel):
+    title: str | None = Field(None, min_length=1, max_length=255)
+    notes: str | None = None
+    scope: TaskScope | None = None
+    priority: TaskPriority | None = None
+    start_date: date | None = None
+    due_date: date | None = None
+    model_config = ConfigDict(use_enum_values=True)
 
 class WidgetTokenOut(BaseModel):
     token: str | None = None

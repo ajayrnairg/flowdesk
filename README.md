@@ -8,7 +8,7 @@ FlowDesk is a full-stack application built to solve my own context-switching pro
 * **🧠 Hybrid AI Knowledge Base (RAG v2):** Combines `pgvector` HNSW cosine similarity with Postgres `tsvector` GIN full-text search and item-level keyword matching (title/URL/tags/summary), fused via **Reciprocal Rank Fusion (RRF)** with per-document diversity capping. Powered by `gemini-2.5-flash` and `models/gemini-embedding-2` (768-dim per-chunk `types.Content` embeddings).
 * **📥 Unified Library & Omni-Source Ingestion:** Single merged `Library` (`All` / `Shelves` / `Queue`) supporting 7 content types (Articles, YouTube, GitHub Repos, Twitter/X, LinkedIn, PDFs, and **pasted Markdown Notes**) plus an **In-App Reader / Editor Drawer**.
 * **✅ Frictionless Multi-Horizon Planner:** 2-second inline Quick Add, `Start / Scheduled Date` quick chips + optional `Deadline`, calm **Overdue Triage** inside `Today`, SQL `CASE` priority sorting (`HIGH → MEDIUM → LOW`), cadence-aware duplicate-proof **Routines** with 14-day streaks, and URL-synced tabs.
-* **📱 PWA & Android Home-Screen Widget Feed:** Installable PWA with icon `shortcuts`, Android `share_target` (routed to `/save`), Web Push (VAPID), and a revocable read-only `/tasks/widget-feed?token=...` JSON endpoint for **KWGT / HTTP Shortcuts**.
+* **📱 PWA & Native Android Widget APK:** Installable PWA with icon `shortcuts`, Android `share_target` (`/save`), Web Push (VAPID), **plus** a standalone **~2–3 MB Kotlin `RemoteViews` Android widget APK** (`android-widget/`, built in GitHub Actions) featuring `Today / Week / Month` tabs, 1-tap checkboxes, and popup Add/Edit/Delete via task-scoped `X-Widget-Token` endpoints.
 * **⚡ Production-Ready Redis & Backend Patterns:** Built with `asyncpg` + SQLAlchemy 2.0 (`sqlalchemy[asyncio]`, `greenlet`). Features **30-day versioned Upstash Redis search cache** with O(1) version-bump invalidation, atomic fixed-window **rate limiting**, hit/miss observability stats, and strict ownership-scoped queries.
 * **💸 Zero-Cost Architecture:** Designed for the free tiers of Vercel, Render, Neon (scaled to zero — `/health` never queries Postgres), Upstash (kept alive via a **GitHub Actions** cron hitting Upstash `/ping` every 3 days), Resend, and Google AI Studio.
 
@@ -206,7 +206,8 @@ flowdesk/
     ├── components/           # React components (shadcn/ui, custom)
     ├── hooks/                # Custom React hooks (SWR, Web Push)
     ├── lib/                  # Utilities, API fetchers, Types
-    └── public/               # Static assets
+│   └── public/               # Static assets
+└── android-widget/           # Standalone Kotlin RemoteViews CRUD Android widget (~2–3 MB APK)
 ```
 
 ---

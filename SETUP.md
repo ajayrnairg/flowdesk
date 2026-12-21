@@ -71,7 +71,7 @@ To ensure that backend changes don't trigger frontend builds (and vice versa), c
 
 ## 🔖 Bookmarklet & Mobile Sharing
 - **Desktop:** The latest bookmarklet code is in `BOOKMARKLET.js` (also copyable from **Settings** inside FlowDesk).
-- **Android PWA & Widget:** Install FlowDesk from Chrome (**Add to Home screen**) to get icon shortcuts (`Today`, `Add Note`, `Search`) and Share Sheet integration (`/save`). Generate a private read-only widget feed URL in **Settings** to plug into **KWGT** or **HTTP Shortcuts**.
+- **Android PWA & Native Widget APK:** Install FlowDesk from Chrome (**Add to Home screen**) for icon shortcuts (`Today`, `Add Note`, `Search`) and Share Sheet integration (`/save`). For a real home-screen widget with full CRUD (no KWGT/HTTP Shortcuts needed), download **`flowdesk-widget.apk`** from **GitHub → Actions → Build Android Widget APK → Artifacts**, install it, and paste your task-scoped Widget URL/token from **Settings**. See [android-widget/README.md](android-widget/README.md) for details.
 
 ## ⚙️ GitHub Actions Secrets
 Configure these in **GitHub → Settings → Secrets and variables → Actions**:

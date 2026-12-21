@@ -264,13 +264,13 @@ export default function SettingsPage() {
                         Android Home-Screen Widget & PWA
                     </CardTitle>
                     <CardDescription>
-                        Standard PWAs cannot render native OS widgets directly, so FlowDesk provides a secure, read-only JSON feed you can plug into <strong>KWGT</strong> or <strong>HTTP Shortcuts</strong> on Android in 2 minutes.
+                        Get a real native Android home-screen widget with Today / Week / Month views, 1-tap checkboxes, quick add, edit &amp; delete — no KWGT or HTTP Shortcuts needed. This token is strictly scoped to <strong>Tasks only</strong> and can be revoked anytime.
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
                     {widgetData.feed_url ? (
                         <div className="space-y-2">
-                            <Label>Your private read-only widget feed URL</Label>
+                            <Label>Your private task-scoped widget URL / token</Label>
                             <div className="flex gap-2">
                                 <Input readOnly value={widgetData.feed_url} className="font-mono text-xs" />
                                 <Button
@@ -316,13 +316,13 @@ export default function SettingsPage() {
                         <p className="font-semibold text-slate-800">Quick setup on Android:</p>
                         <ol className="list-decimal list-inside space-y-1">
                             <li>
-                                <strong>Install PWA:</strong> Open FlowDesk in Chrome → Menu (⋮) → <em>Add to Home screen</em>. Long-press the app icon for quick shortcuts (<em>Today</em>, <em>Add Note</em>, <em>Search</em>), and use Android&apos;s Share sheet to send any link or text straight to FlowDesk.
+                                <strong>FlowDesk Widget APK (Recommended — zero 3rd-party apps):</strong> Download <code className="bg-white px-1 rounded border">flowdesk-widget.apk</code> from <em>GitHub → Actions → Build Android Widget → Artifacts</em>, install it, paste your URL above, then long-press your home screen → <em>Widgets → FlowDesk Planner</em>.
                             </li>
                             <li>
-                                <strong>Real Widget (KWGT):</strong> Add a Text item using <code className="bg-white px-1 rounded border">$wg(&quot;YOUR_FEED_URL&quot;, json, .tasks[0].title)$</code> (also exposes <code className="bg-white px-1 rounded border">.done_count</code>, <code className="bg-white px-1 rounded border">.total_count</code>, <code className="bg-white px-1 rounded border">.overdue_count</code>).
+                                <strong>Install PWA:</strong> Open FlowDesk in Chrome → Menu (⋮) → <em>Add to Home screen</em> for full Library, Search, Routines, and Android Share Sheet capture.
                             </li>
                             <li>
-                                <strong>Quick Action Tile (HTTP Shortcuts):</strong> Create a GET shortcut pointing to your feed URL to pop up today&apos;s checklist on tap.
+                                <strong>Alternative (KWGT / HTTP Shortcuts):</strong> Point a GET shortcut or <code className="bg-white px-1 rounded border">$wg(&quot;YOUR_FEED_URL&quot;, json, .tasks[0].title)$</code> at the same URL.
                             </li>
                         </ol>
                     </div>

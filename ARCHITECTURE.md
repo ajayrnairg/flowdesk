@@ -84,4 +84,4 @@ graph TD
 | **Job Scheduling** | **GitHub Actions over UptimeRobot/APScheduler** | Direct Upstash `/ping` every 3 days prevents 14-day inactivity deletion with **0 Render hours** and **0 Neon CU-hours**; daily digest uses `X-Notification-Token` header |
 | **Email Service** | **Resend over SendGrid** | 100 emails/day free with a modern API, better developer experience |
 | **Cache Store** | **Upstash Redis (30d versioned TTL)** | Serverless REST API fits Render; O(1) `search_ver:{user_id}` invalidation makes 30-day TTL safe + atomic rate limiting protects Gemini free-tier quota |
-| **Mobile Widgets** | **Token-scoped `/tasks/widget-feed` JSON** | Standard PWAs cannot ship native OS widgets; Android KWGT / HTTP Shortcuts consume this revocable read-only feed |
+| **Mobile Widgets** | **Standalone Kotlin `RemoteViews` APK (`android-widget/`)** | Standard PWAs cannot ship native OS widgets; this ~2–3 MB APK (zero Compose/Glance bloat, built via GitHub Actions) talks to task-scoped `X-Widget-Token` CRUD endpoints with popup Quick Add/Edit/Delete (KWGT/HTTP Shortcuts still supported as fallback) |

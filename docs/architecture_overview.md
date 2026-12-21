@@ -25,6 +25,7 @@ FlowDesk is a **full-stack productivity PWA (Progressive Web App)** built for pe
 flowdesk/
 ├── backend/                  # Python FastAPI backend
 ├── frontend/                 # Next.js 16 frontend (App Router)
+├── android-widget/           # Standalone Kotlin XML RemoteViews CRUD Android widget APK
 ├── scripts/                  # Utility scripts (icon gen, digest testing)
 ├── docs/                     # 📌 YOU ARE HERE — reference documentation
 ├── ARCHITECTURE.md           # High-level architecture summary (brief)

@@ -345,7 +345,7 @@ FlowDesk uses **no global state manager** (no Redux, Zustand, React Query, or Co
 |---|---|
 | App manifest | `public/manifest.json` (with `shortcuts` for Today/Add Note/Search & Android `share_target` → `/save`) |
 | Service worker | `public/sw.js` — registered via `lib/push.ts → registerServiceWorker()` (default notification URL `/planner`) |
-| Android widget | Read-only token-scoped `/tasks/widget-feed?token=...` JSON feed for **KWGT / HTTP Shortcuts** (managed in Settings) |
+| Android widget | Standalone Kotlin `RemoteViews` APK (`android-widget/`, built in GitHub Actions) using task-scoped `X-Widget-Token` CRUD endpoints (`/tasks/widget-feed`, `/tasks/widget-tasks*`) with Today/Week/Month tabs, 1-tap checkboxes, and popup Add/Edit/Delete |
 | SW registration | Triggered in `(dashboard)/layout.tsx` `useEffect` on every page load |
 | Push notifications | VAPID via `lib/push.ts` — full flow: permission → subscribe → save to backend |
 | Theme color | `#0f172a` (dark slate, in `viewport` export of root layout) |

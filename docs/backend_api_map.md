@@ -80,10 +80,14 @@ All routes require Clerk JWT auth. Ownership is enforced by `get_task_or_fail()`
 |---|---|---|---|
 | `GET` | `/tasks/overview` | ✅ | Single-call Planner payload: spawns due recurring instances safely, returns `{ user_today, today, week, month, overdue, history_count, routines_count }`. |
 | `GET` | `/tasks/routines` | ✅ | Returns recurring master templates (`is_recurring=True`) with `total_completed`, `current_streak`, and `recent_days` (14-day progress dots). |
-| `GET` | `/tasks/widget-token` | ✅ | Returns current user's revocable read-only widget token & feed URL. |
-| `POST` | `/tasks/widget-token/rotate` | ✅ | Generates or rotates the read-only Android widget token. |
+| `GET` | `/tasks/widget-token` | ✅ | Returns current user's revocable task-scoped widget token & feed URL. |
+| `POST` | `/tasks/widget-token/rotate` | ✅ | Generates or rotates the task-scoped Android widget token. |
 | `DELETE` | `/tasks/widget-token` | ✅ | Revokes the widget token immediately (`204`). |
-| `GET` | `/tasks/widget-feed?token=...` | 🔑 Widget Token | Cookie-free, read-only JSON feed (`date`, `done_count`, `total_count`, `overdue_count`, `tasks[]`) for **Android KWGT / HTTP Shortcuts**. |
+| `GET` | `/tasks/widget-feed?scope=DAILY\|WEEKLY\|MONTHLY` | 🔑 `X-Widget-Token` or `?token=` | Cookie-free JSON feed for the FlowDesk Android widget (and KWGT / HTTP Shortcuts). Returns tasks for requested scope + open counts across all tabs + overdue count. |
+| `POST` | `/tasks/widget-tasks` | 🔑 `X-Widget-Token` or `?token=` | Creates a task from the Android widget popup (`title`, `notes?`, `scope`, `priority`, `start_date?`, `due_date?`). |
+| `PATCH` | `/tasks/widget-tasks/{task_id}` | 🔑 `X-Widget-Token` or `?token=` | Updates a task from the Android widget popup. Strictly ownership-scoped (`403` across users). |
+| `PATCH` | `/tasks/widget-tasks/{task_id}/toggle` | 🔑 `X-Widget-Token` or `?token=` | Toggles `is_done` right from the Android home-screen checkbox. |
+| `DELETE` | `/tasks/widget-tasks/{task_id}` | 🔑 `X-Widget-Token` or `?token=` | Deletes a task from the Android widget popup (`204`). |
 | `GET` | `/tasks` | ✅ | List tasks (spawns due cadence-aware recurring instances first). Query params: `scope` (`DAILY`/`WEEKLY`/`MONTHLY`), `is_done`, `is_history`. |
 | `POST` | `/tasks` | ✅ | Create task or routine (`start_date`, optional `due_date`, `is_recurring`, `is_active`). Duplicate title check only blocks **active undone** tasks in the same scope (never blocks completed History tasks). |
 | `PATCH` | `/tasks/{task_id}` | ✅ | Partial update of `title`, `notes`, `scope`, `priority`, `start_date`, `due_date`, `is_recurring`, `is_active`. |
