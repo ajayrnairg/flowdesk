@@ -5,7 +5,7 @@ from sqlalchemy.future import select
 
 from models.knowledge import KnowledgeItem, ItemStatus
 from services.jina_extractor import fetch_with_jina, estimate_read_minutes
-from services.youtube_extractor import fetch_youtube_content
+from services.youtube_extractor import fetch_youtube_content, fetch_youtube_transcript_with_gemini
 from services.github_extractor import fetch_github_content
 from services.gemini_summariser import generate_summary, generate_title
 from services.content_cleaner import clean_title, clean_text_for_indexing
@@ -94,21 +94,23 @@ async def run_ingestion_pipeline(item_id: UUID, db: AsyncSession):
         ext_result = {}
         if item.content_type == "youtube":
             ext_result = await fetch_youtube_content(item.url)
-            if "error" in ext_result and ext_result["error"] == "youtube_ip_blocked":
-                logger.warning(f"YouTube IP blocked for {item.id}, attempting Jina fallback...")
-                jina_fallback = await fetch_with_jina(item.url)
-                if "error" not in jina_fallback:
+            if "error" in ext_result and ext_result["error"] in ("youtube_ip_blocked", "no_transcript"):
+                logger.warning(
+                    f"YouTube transcript unavailable ({ext_result['error']}) for {item.id}, "
+                    "attempting Gemini fallback..."
+                )
+                gemini_fallback = await fetch_youtube_transcript_with_gemini(item.url)
+                if "error" not in gemini_fallback and gemini_fallback.get("raw_text"):
                     ext_result = {
-                        "title": ext_result.get("title") or jina_fallback.get("title"),
-                        "raw_text": clean_text_for_indexing(
-                            jina_fallback.get("raw_text", ""), "youtube"
-                        ),
-                        "cover_image_url": ext_result.get("cover_image_url")
-                        or jina_fallback.get("cover_image_url"),
+                        "title": ext_result.get("title"),
+                        "raw_text": gemini_fallback["raw_text"],
+                        "cover_image_url": ext_result.get("cover_image_url"),
                     }
-                    logger.info(f"Jina fallback successful for {item.id}")
+                    logger.info(f"Gemini YouTube fallback successful for {item.id}")
                 else:
-                    logger.error(f"Jina fallback also failed for {item.id}: {jina_fallback['error']}")
+                    logger.error(
+                        f"Gemini YouTube fallback failed for {item.id}: {gemini_fallback.get('error')}"
+                    )
 
         elif item.content_type == "github":
             ext_result = await fetch_github_content(item.url)
