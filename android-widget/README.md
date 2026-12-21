@@ -14,9 +14,9 @@ A tiny (~2–3 MB), dependency-light native Android home-screen widget for FlowD
 - Authenticates via **`X-Widget-Token`** header (strictly scoped to Tasks only; revocable anytime in FlowDesk **Settings**)
 
 ## Build (zero local installs)
-GitHub Actions builds the APK automatically whenever `android-widget/**` changes (or manually via **Run workflow**):
+Pull requests touching `android-widget/**` automatically verify the Kotlin/Gradle build (without uploading an artifact). GitHub Actions builds and publishes the downloadable APK whenever `android-widget/**` is merged to `master` (or run manually via **Run workflow**):
 1. Open **GitHub → Actions → Build Android Widget APK**.
-2. Open the latest green run → **Artifacts → `flowdesk-widget-apk`**.
+2. Open the latest green run on `master` → **Artifacts → `flowdesk-widget-apk`**.
 3. Unzip to get **`flowdesk-widget.apk`**.
 
 ## Install on Android

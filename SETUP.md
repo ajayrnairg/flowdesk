@@ -43,6 +43,8 @@ alembic downgrade -1
 alembic history --verbose
 ```
 
+> **Production rule:** CI runs on SQLite, and prod migrations are manual. For schema or breaking API changes, follow the **expand-and-contract** workflow in [CONTRIBUTING.md](CONTRIBUTING.md) (test on Postgres/Neon branch and apply additive migrations right before merging to `master`).
+
 ---
 
 ## 🚀 Deployment Optimization
