@@ -77,3 +77,4 @@ To ensure that backend changes don't trigger frontend builds (and vice versa), c
 Configure these in **GitHub → Settings → Secrets and variables → Actions**:
 - `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN` — used by `.github/workflows/keepalive-redis.yml` (pings Upstash every 3 days to prevent 14-day inactivity deletion without touching Render/Neon).
 - `BACKEND_URL` & `NOTIFICATION_SECRET` — used by `.github/workflows/morning-digest-backup.yml` (daily `01:20 UTC` / `06:50 AM IST` digest via `X-Notification-Token` header).
+- `ANDROID_DEBUG_KEYSTORE_BASE64` *(optional)* — base64-encoded PKCS12 debug keystore used by `.github/workflows/build-android-widget.yml` so every future APK is signed with the same key and installs **in-place** without uninstalling or re-pasting your widget token.

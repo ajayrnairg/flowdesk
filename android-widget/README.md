@@ -28,13 +28,18 @@ GitHub Actions builds the APK automatically whenever `android-widget/**` changes
 ## Updating the APK (Keep Your Token & Widget!)
 Sideloaded APKs don't auto-update, so new widget UI builds are installed manually from GitHub Actions Artifacts.
 To install **in-place** without uninstalling (or re-pasting your token), add one GitHub secret once:
-1. Generate a reusable debug keystore once (or reuse your existing `~/.android/debug.keystore`):
+1. Generate a reusable PKCS12 debug keystore once (either via `keytool` if JDK is installed, or via Git's bundled `openssl` on Windows):
    ```bash
+   # With JDK keytool:
    keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
    base64 -w 0 debug.keystore   # copy output
    ```
 2. Save it in **GitHub → Settings → Secrets → Actions** as **`ANDROID_DEBUG_KEYSTORE_BASE64`**.
-Every future APK will install right over your existing FlowDesk Widget app.
+
+### How it works
+- Every Android APK must be cryptographically signed. Android allows installing a newer APK **directly over** an older one (keeping your saved token & home-screen widget) **only if both APKs share the exact same signing certificate** (and `versionCode` increases or stays compatible).
+- Without `ANDROID_DEBUG_KEYSTORE_BASE64`, each fresh GitHub Actions runner generates a new random key — forcing an uninstall first.
+- With the secret set, `build-android-widget.yml` decodes it into `~/.android/debug.keystore` on every build so every future APK is signed identically (never committed to git, never printed in logs).
 
 ## Structure
 ```
