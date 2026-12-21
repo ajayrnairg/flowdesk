@@ -48,6 +48,7 @@ jobs:
           VAPID_PRIVATE_KEY: "test_pvt"
           VAPID_PUBLIC_KEY: "test_pub"
           VAPID_CLAIM_EMAIL: "test@example.com"
+          GEMINI_API_KEY: "test_gemini_key"
         run: |
           cd backend
           pytest
