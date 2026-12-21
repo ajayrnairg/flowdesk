@@ -7,11 +7,23 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import java.util.concurrent.Executors
 
 class FlowDeskWidgetProvider : AppWidgetProvider() {
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        // Re-render responsively whenever the user resizes the widget on their home screen
+        appWidgetManager.updateAppWidget(appWidgetId, buildViews(context, appWidgetId, appWidgetManager))
+    }
 
     override fun onUpdate(
         context: Context,
@@ -140,17 +152,32 @@ class FlowDeskWidgetProvider : AppWidgetProvider() {
 
         fun renderAll(context: Context, mgr: AppWidgetManager, ids: IntArray) {
             ids.forEach { id ->
-                val views = buildViews(context, id)
+                val views = buildViews(context, id, mgr)
                 mgr.updateAppWidget(id, views)
             }
         }
 
-        private fun buildViews(context: Context, appWidgetId: Int): RemoteViews {
+        private fun buildViews(
+            context: Context,
+            appWidgetId: Int,
+            mgr: AppWidgetManager,
+        ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_flowdesk)
             val configured = Prefs.isConfigured(context)
             val scope = Prefs.getActiveScope(context)
             val feed = if (configured) Prefs.loadFeed(context, scope) else null
             val lastErr = Prefs.getLastError(context)
+
+            // Responsive sizing based on actual launcher dimensions
+            val options = mgr.getAppWidgetOptions(appWidgetId)
+            val minWidthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
+            val minHeightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 180)
+            val isNarrow = minWidthDp in 1..205
+            val isShort = minHeightDp in 1..130
+            val isTiny = minHeightDp in 1..85
+
+            views.setViewVisibility(R.id.widget_tabs_row, if (isShort) View.GONE else View.VISIBLE)
+            views.setViewVisibility(R.id.widget_subtitle, if (isTiny) View.GONE else View.VISIBLE)
 
             // Header title click -> open FlowDesk web PWA
             val openAppIntent = if (configured) {
@@ -202,10 +229,10 @@ class FlowDeskWidgetProvider : AppWidgetProvider() {
                 ),
             )
 
-            // Scope tabs
-            bindTab(context, views, R.id.tab_daily, "DAILY", scope, feed?.counts?.daily ?: 0, 401)
-            bindTab(context, views, R.id.tab_weekly, "WEEKLY", scope, feed?.counts?.weekly ?: 0, 402)
-            bindTab(context, views, R.id.tab_monthly, "MONTHLY", scope, feed?.counts?.monthly ?: 0, 403)
+            // Scope tabs (compact labels when narrow)
+            bindTab(context, views, R.id.tab_daily, "DAILY", scope, feed?.counts?.daily ?: 0, isNarrow, 401)
+            bindTab(context, views, R.id.tab_weekly, "WEEKLY", scope, feed?.counts?.weekly ?: 0, isNarrow, 402)
+            bindTab(context, views, R.id.tab_monthly, "MONTHLY", scope, feed?.counts?.monthly ?: 0, isNarrow, 403)
 
             // Subtitle / progress
             if (!configured) {
@@ -267,14 +294,23 @@ class FlowDeskWidgetProvider : AppWidgetProvider() {
             tabScope: String,
             activeScope: String,
             count: Int,
+            isNarrow: Boolean,
             reqCode: Int,
         ) {
-            val baseLabel = when (tabScope) {
-                "DAILY" -> "Today"
-                "WEEKLY" -> "Week"
-                else -> "Month"
+            val baseLabel = if (isNarrow) {
+                when (tabScope) {
+                    "DAILY" -> "T"
+                    "WEEKLY" -> "W"
+                    else -> "M"
+                }
+            } else {
+                when (tabScope) {
+                    "DAILY" -> "Today"
+                    "WEEKLY" -> "Week"
+                    else -> "Month"
+                }
             }
-            val label = if (count > 0) "$baseLabel ($count)" else baseLabel
+            val label = if (!isNarrow && count > 0) "$baseLabel ($count)" else baseLabel
             views.setTextViewText(viewId, label)
 
             val selected = tabScope == activeScope

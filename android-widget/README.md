@@ -9,6 +9,7 @@ A tiny (~2–3 MB), dependency-light native Android home-screen widget for FlowD
 - **Quick Add (`+`) & Edit/Move/Delete** via translucent popup dialog (`QuickTaskActivity`) launched right over your home screen
 - **Start date & optional Deadline chips** (`Today`, `Tmrw`, `+1w`, `Due +3d/+1w/+1m`)
 - **Priority accent strips** (`HIGH` red, `MEDIUM` amber, `LOW` green) & overdue indicator
+- **Fully resizable (`110×70dp` → full screen)** with responsive layout: hides tabs when short, compacts tab labels (`T` / `W` / `M`) when narrow, and expands smoothly when tall
 - **30-min OS auto-refresh** (`updatePeriodMillis`) + manual `↻` button + tap **FlowDesk** header to open the full web PWA
 - Authenticates via **`X-Widget-Token`** header (strictly scoped to Tasks only; revocable anytime in FlowDesk **Settings**)
 
@@ -23,6 +24,17 @@ GitHub Actions builds the APK automatically whenever `android-widget/**` changes
 2. Tap to install (allow installs from Chrome/Files once; dismiss the normal sideloaded "Unknown developer" prompt).
 3. Open **FlowDesk Widget**, paste your **Widget Feed URL** (or token) from **FlowDesk Web → Settings → Android Home-Screen Widget**, and tap **Save & Sync Widget**.
 4. Long-press your home screen → **Widgets → FlowDesk Planner** → place it on your home screen.
+
+## Updating the APK (Keep Your Token & Widget!)
+Sideloaded APKs don't auto-update, so new widget UI builds are installed manually from GitHub Actions Artifacts.
+To install **in-place** without uninstalling (or re-pasting your token), add one GitHub secret once:
+1. Generate a reusable debug keystore once (or reuse your existing `~/.android/debug.keystore`):
+   ```bash
+   keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+   base64 -w 0 debug.keystore   # copy output
+   ```
+2. Save it in **GitHub → Settings → Secrets → Actions** as **`ANDROID_DEBUG_KEYSTORE_BASE64`**.
+Every future APK will install right over your existing FlowDesk Widget app.
 
 ## Structure
 ```
