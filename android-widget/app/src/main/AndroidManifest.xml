@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.FlowDesk"
+        android:usesCleartextTraffic="false">
+
+        <!-- Setup / Status Screen -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Translucent Popup Activity for Quick Add / Edit / Delete right over Home Screen -->
+        <activity
+            android:name=".QuickTaskActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.FlowDesk.Popup"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
+
+        <!-- Home Screen Widget Receiver -->
+        <receiver
+            android:name=".FlowDeskWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.flowdesk.widget.ACTION_REFRESH" />
+                <action android:name="com.flowdesk.widget.ACTION_SET_SCOPE" />
+                <action android:name="com.flowdesk.widget.ACTION_LIST_CLICK" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/flowdesk_widget_info" />
+        </receiver>
+
+        <!-- Scrollable ListView Adapter Service for RemoteViews -->
+        <service
+            android:name=".TasksWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+    </application>
+</manifest>

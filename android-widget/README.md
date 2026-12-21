@@ -1,0 +1,37 @@
+# FlowDesk Android Widget APK
+
+A tiny (~2–3 MB), dependency-light native Android home-screen widget for FlowDesk written in **Kotlin + XML `RemoteViews`** (no Compose, no Glance, no Android Studio required locally).
+
+## Features
+- **Scrollable task list** right on your home screen (`RemoteViewsService`)
+- **`Today` / `Week` / `Month`** switcher tabs with live open counts
+- **1-tap checkboxes** (optimistic UI toggle + background sync)
+- **Quick Add (`+`) & Edit/Move/Delete** via translucent popup dialog (`QuickTaskActivity`) launched right over your home screen
+- **Start date & optional Deadline chips** (`Today`, `Tmrw`, `+1w`, `Due +3d/+1w/+1m`)
+- **Priority accent strips** (`HIGH` red, `MEDIUM` amber, `LOW` green) & overdue indicator
+- **30-min OS auto-refresh** (`updatePeriodMillis`) + manual `↻` button + tap **FlowDesk** header to open the full web PWA
+- Authenticates via **`X-Widget-Token`** header (strictly scoped to Tasks only; revocable anytime in FlowDesk **Settings**)
+
+## Build (zero local installs)
+GitHub Actions builds the APK automatically whenever `android-widget/**` changes (or manually via **Run workflow**):
+1. Open **GitHub → Actions → Build Android Widget APK**.
+2. Open the latest green run → **Artifacts → `flowdesk-widget-apk`**.
+3. Unzip to get **`flowdesk-widget.apk`**.
+
+## Install on Android
+1. Download `flowdesk-widget.apk` on your phone (or transfer from PC).
+2. Tap to install (allow installs from Chrome/Files once; dismiss the normal sideloaded "Unknown developer" prompt).
+3. Open **FlowDesk Widget**, paste your **Widget Feed URL** (or token) from **FlowDesk Web → Settings → Android Home-Screen Widget**, and tap **Save & Sync Widget**.
+4. Long-press your home screen → **Widgets → FlowDesk Planner** → place it on your home screen.
+
+## Structure
+```
+android-widget/app/src/main/java/com/flowdesk/widget/
+├── TaskModels.kt             # Data models + JSON parsing
+├── Prefs.kt                  # SharedPreferences, URL/token parser, optimistic cache
+├── ApiClient.kt              # HttpURLConnection CRUD client (X-Widget-Token)
+├── FlowDeskWidgetProvider.kt # AppWidgetProvider (tabs, refresh, toggle, popup triggers)
+├── TasksWidgetService.kt     # Scrollable RemoteViewsService adapter
+├── MainActivity.kt           # One-time setup & status screen
+└── QuickTaskActivity.kt      # Translucent popup Activity for Add / Edit / Delete
+```

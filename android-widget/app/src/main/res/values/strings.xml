@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FlowDesk Widget</string>
+    <string name="widget_name">FlowDesk Planner</string>
+    <string name="widget_description">Compact FlowDesk planner with Today/Week/Month views, quick add, checkboxes, and edit.</string>
+</resources>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.FlowDesk" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">#4F46E5</item>
+        <item name="colorPrimaryDark">#0F172A</item>
+        <item name="colorAccent">#4F46E5</item>
+        <item name="android:windowBackground">#F8FAFC</item>
+    </style>
+
+    <style name="Theme.FlowDesk.Popup" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="colorPrimary">#4F46E5</item>
+        <item name="colorAccent">#4F46E5</item>
+    </style>
+</resources>

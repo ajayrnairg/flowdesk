@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:background="@drawable/bg_task_row"
+    android:paddingEnd="8dp">
+
+    <!-- Left Priority Accent Bar -->
+    <ImageView
+        android:id="@+id/item_priority_strip"
+        android:layout_width="4dp"
+        android:layout_height="match_parent"
+        android:minHeight="42dp"
+        android:background="@drawable/bg_priority_medium"
+        android:contentDescription="@null" />
+
+    <!-- Checkbox (toggles completion directly on home screen) -->
+    <ImageView
+        android:id="@+id/item_checkbox"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:padding="8dp"
+        android:layout_marginStart="4dp"
+        android:src="@drawable/ic_checkbox_unchecked"
+        android:contentDescription="Toggle task completion" />
+
+    <!-- Text Area (opens QuickTaskActivity Edit Popup) -->
+    <LinearLayout
+        android:id="@+id/item_text_area"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        android:paddingStart="2dp">
+
+        <TextView
+            android:id="@+id/item_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Task title"
+            android:textColor="#0F172A"
+            android:textSize="13sp"
+            android:maxLines="2"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/item_meta"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="1dp"
+            android:textColor="#64748B"
+            android:textSize="10sp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:visibility="gone" />
+    </LinearLayout>
+</LinearLayout>
