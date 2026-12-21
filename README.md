@@ -1,32 +1,55 @@
 # FlowDesk
-> A unified personal productivity system combining a smart task planner with an AI-powered knowledge base.
 
-FlowDesk is a full-stack application built to solve my own context-switching problem. It bridges the gap between daily task execution and long-term knowledge retention. By integrating a multi-horizon task planner with a Retrieval-Augmented Generation (RAG) pipeline, it allows users to save content from across the web, summarize it instantly, and search their personal knowledge base using natural language.
+> A unified personal productivity system combining a multi-horizon task planner, a native Android CRUD widget, and a Hybrid RAG knowledge library — architected to run on 100% free tiers.
 
-## 🚀 Key Features & Technical Highlights
+**Live App:** [flowdesk-sand.vercel.app](https://flowdesk-sand.vercel.app) · **Deep-Dive Docs:** [`docs/`](docs/architecture_overview.md) · **Android Widget:** [`android-widget/`](android-widget/README.md)
 
-* **🧠 Hybrid AI Knowledge Base (RAG v2):** Combines `pgvector` HNSW cosine similarity with Postgres `tsvector` GIN full-text search and item-level keyword matching (title/URL/tags/summary), fused via **Reciprocal Rank Fusion (RRF)** with per-document diversity capping. Powered by `gemini-2.5-flash` and `models/gemini-embedding-2` (768-dim per-chunk `types.Content` embeddings).
-* **📥 Unified Library & Omni-Source Ingestion:** Single merged `Library` (`All` / `Shelves` / `Queue`) supporting 7 content types (Articles, YouTube, GitHub Repos, Twitter/X, LinkedIn, PDFs, and **pasted Markdown Notes**) plus an **In-App Reader / Editor Drawer**.
-* **✅ Frictionless Multi-Horizon Planner:** 2-second inline Quick Add, `Start / Scheduled Date` quick chips + optional `Deadline`, calm **Overdue Triage** inside `Today`, SQL `CASE` priority sorting (`HIGH → MEDIUM → LOW`), cadence-aware duplicate-proof **Routines** with 14-day streaks, and URL-synced tabs.
-* **📱 PWA & Native Android Widget APK:** Installable PWA with icon `shortcuts`, Android `share_target` (`/save`), Web Push (VAPID), **plus** a standalone **~2–3 MB Kotlin `RemoteViews` Android widget APK** (`android-widget/`, built in GitHub Actions) featuring `Today / Week / Month` tabs, 1-tap checkboxes, and popup Add/Edit/Delete via task-scoped `X-Widget-Token` endpoints.
-* **⚡ Production-Ready Redis & Backend Patterns:** Built with `asyncpg` + SQLAlchemy 2.0 (`sqlalchemy[asyncio]`, `greenlet`). Features **30-day versioned Upstash Redis search cache** with O(1) version-bump invalidation, atomic fixed-window **rate limiting**, hit/miss observability stats, and strict ownership-scoped queries.
-* **💸 Zero-Cost Architecture:** Designed for the free tiers of Vercel, Render, Neon (scaled to zero — `/health` never queries Postgres), Upstash (kept alive via a **GitHub Actions** cron hitting Upstash `/ping` every 3 days), Resend, and Google AI Studio.
+FlowDesk solves personal context-switching by bridging **daily execution** and **long-term knowledge retention**. Capture URLs, YouTube videos, GitHub repos, PDFs, or pasted Markdown notes from desktop or Android, get instant AI summaries, ask natural-language questions powered by Hybrid RAG (vector + full-text + keyword fusion), and manage tasks from either the PWA or a lightweight native Android home-screen widget.
+
+---
+
+## ✨ Key Features
+
+- **✅ Frictionless Multi-Horizon Planner**
+  - 2-second inline **Quick Add** (`Today` / `Tomorrow` / `This Week` / `This Month` / priority chips) + optional `Start / Scheduled Date` and `Deadline` (`+3d` / `+1w` / `+1m`) with zero silent date shifting.
+  - Calm **Overdue Triage** inside `Today` (1-tap `Today`, `Week`, `Done`, `Drop`), Undo toasts, URL-synced tabs, and proper SQL `CASE` priority sorting (`HIGH → MEDIUM → LOW`).
+  - Cadence-aware, duplicate-proof **Routines** (`DAILY` / `WEEKLY` / `MONTHLY`, guarded by partial unique index `uq_tasks_recurring_instance`) with **streaks, pause/resume, and 14-day progress dots**.
+- **📥 Unified Library & In-App Reader**
+  - Merged `Library` (`All` grid / `Shelves` / `Queue`) covering **7 content types**: Articles, YouTube, GitHub Repos, Twitter/X, LinkedIn, PDFs, and **pasted Markdown Notes**.
+  - Unified 3-tab composer (`URL` / `Paste Text` / `PDF`) with auto-title generation, smart URL detection, server-side content classification, and full-field keyword filtering (`title`, `summary`, `raw_text`, `url`, `tags`).
+  - **In-App Reader / Editor Drawer** for every item — read, edit, tag, star, update read status, re-index for search, or open original URL.
+  - Deduplicated unread counts across overlapping collections (`<= 4` SQL queries, zero N+1).
+- **🧠 Hybrid AI Search (RAG v2)**
+  - Fuses **`pgvector` HNSW cosine similarity**, **Postgres `tsvector` GIN full-text search**, and **item-level keyword matching** (`title`, `url`, `tags`, `summary`, `raw_text`) via **Reciprocal Rank Fusion (RRF)**.
+  - Context-enriched chunking (`Title | Type | Tags | Source`), boilerplate stripping, per-chunk `types.Content` embeddings on `models/gemini-embedding-2` (768-dim), and per-document diversity capping (max 2 chunks/doc).
+  - Synthesizes answers via `gemini-2.5-flash` with **clickable `[1]`/`[2]` citation pills** opening the Reader Drawer, grouped **All Relevant Items**, match-type badges (`Keyword + Meaning` / `Keyword` / `Semantic`), and dynamic suggestions from your saved content.
+- **📱 Native Android CRUD Widget APK (`android-widget/`, v1.1.0)**
+  - Standalone **~3 MB Kotlin + XML `RemoteViews` APK** (zero Compose/Glance bloat, no KWGT/HTTP Shortcuts needed, **built automatically in GitHub Actions**).
+  - Scrollable task list, **`Today` / `Week` / `Month`** switcher with live counts, **1-tap checkboxes** (optimistic sync), and translucent **Add / Edit / Move / Delete popup** right over your home screen.
+  - **Fully resizable (`110×70dp` → `600×900dp`)** with responsive short/tiny/narrow layouts, 30-min OS auto-refresh, and reusable keystore support for seamless in-place updates.
+  - Authenticates via task-scoped **`X-Widget-Token`** header (revocable anytime in **Settings**).
+- **⚡ Production-Ready Redis & Zero-Cost Ops**
+  - **30-day versioned Upstash Redis search cache** with O(1) `search_ver:{user_id}` invalidation on every Library mutation.
+  - Atomic fixed-window **rate limiter** (20 AI searches/min/user) protecting free-tier Gemini quota, plus live hit/miss observability stats in **Settings**.
+  - **GitHub Actions keepalive** (`keepalive-redis.yml`) pings Upstash REST `/ping` every 3 days to prevent 14-day inactivity deletion — **0 Render hours, 0 Neon CU-hours**.
+  - `/health` performs **zero database queries**, keeping Neon scaled to zero when idle.
+- **🔔 Morning Digest & PWA**
+  - Email (**Resend**) + **Web Push (VAPID)** morning digests triggered daily by `.github/workflows/morning-digest-backup.yml` (`X-Notification-Token` header).
+  - Installable PWA with icon `shortcuts` (`Today`, `Add Note`, `Search`), Android **`share_target`** (`/save`), and desktop bookmarklet (`BOOKMARKLET.js`).
 
 ---
 
 ## 🏗 System Architecture
 
-FlowDesk relies on a decoupled frontend/backend architecture, utilizing serverless functions and background workers to ensure the main API thread remains fast and responsive during heavy LLM and web-scraping operations.
-
 ```mermaid
 graph TD
-    %% Subgraphs / Groupings
     subgraph Client
-        Browser["User Browser / PWA (Next.js 16 / Vercel)"]
+        Browser["Web / PWA (Next.js 16 / Vercel)"]
+        Widget["Android Widget APK (Kotlin RemoteViews)"]
     end
 
     subgraph AuthLayer [Auth Layer]
-        Clerk["Clerk Auth"]
+        Clerk["Clerk Auth (RS256 JWT)"]
     end
 
     subgraph AppLayer [Application Layer]
@@ -34,57 +57,35 @@ graph TD
     end
 
     subgraph DataLayer [Data Layer]
-        Neon["NeonDB (Postgres + pgvector + FTS GIN)"]
-        Redis["Upstash Redis (30d Cache + Rate Limit)"]
+        Neon["NeonDB (Postgres + pgvector HNSW + FTS GIN)"]
+        Redis["Upstash Redis (30d Cache + Rate Limit + Stats)"]
     end
 
     subgraph ExtServices [External Services]
-        Extractors["Content Extractors<br/>(Jina, YouTube, GitHub, pypdf)"]
-        Gemini["Google Gemini API<br/>(gemini-embedding-2 & gemini-2.5-flash)"]
-        Notifiers["Notification Services<br/>(Resend & Web Push VAPID)"]
+        Extractors["Extractors (Jina, YouTube, GitHub, pypdf)"]
+        Gemini["Google Gemini (gemini-embedding-2 & 2.5-flash)"]
+        Notifiers["Resend Email & Web Push (VAPID)"]
     end
 
-    subgraph Scheduling
-        Cron["GitHub Actions (Digest + Redis Keepalive)"]
+    subgraph Automation [GitHub Actions]
+        DigestCron["Morning Digest (daily)"]
+        RedisPing["Redis Keepalive (every 3 days)"]
+        ApkBuild["Android Widget APK Build"]
     end
 
-    %% 1. Auth Flow
-    Browser -- "1. Login / Authenticate" --> Clerk
-    Clerk -- "1. Validate Token / Identity" --> FastAPI
+    Browser -- "Login / JWT" --> Clerk
+    Clerk -- "Verify RS256" --> FastAPI
+    Browser -- "REST API" --> FastAPI
+    Widget -- "X-Widget-Token (Tasks CRUD)" --> FastAPI
 
-    %% 2. Ingestion Flow (Save URL)
-    Browser -- "2. Save URL" --> FastAPI
-    FastAPI -- "2. Request Page Content" --> Extractors
-    Extractors -- "2. Raw Text / Metadata" --> FastAPI
-    FastAPI -- "2. Request Summary" --> Gemini
-    Gemini -- "2. 2-Sentence Summary" --> FastAPI
-    FastAPI -- "2. Store Item & Summary" --> Neon
+    FastAPI -- "URL / Repo / Video / PDF" --> Extractors
+    FastAPI -- "Summaries, Titles, Embeddings, Synthesis" --> Gemini
+    FastAPI <--> |"Relational + Vectors + FTS"| Neon
+    FastAPI <--> |"Versioned Cache + Rate Limit"| Redis
 
-    %% 3. Semantic Search Flow
-    Browser -- "3. Search Query" --> FastAPI
-    FastAPI -- "3. Embed Query" --> Gemini
-    Gemini -- "3. Query Vector (list[float])" --> FastAPI
-    FastAPI -- "3. Cosine Similarity Search" --> Neon
-    Neon -- "3. Relevant Chunks" --> FastAPI
-    FastAPI -- "3. Synthesise Answer" --> Gemini
-    Gemini -- "3. Final Answer String" --> FastAPI
-    FastAPI -- "3. Return Search Results" --> Browser
-
-    %% 4. Digest Flow
-    Cron -- "4. Trigger Morning Digest" --> FastAPI
-    FastAPI -- "4. Fetch Tasks & Unread Items" --> Neon
-    Neon -- "4. Query Results" --> FastAPI
-    FastAPI -- "4. Dispatch Email & Push" --> Notifiers
-    Notifiers -- "4. Deliver Notification" --> Browser
-
-    %% 5. Caching Flow
-    FastAPI <--> |"5. Check/Set Search Cache"| Redis
-
-    %% Styling 
-    classDef primary fill:#f8fafc,stroke:#94a3b8,stroke-width:2px,color:#0f172a;
-    classDef highlight fill:#e2e8f0,stroke:#64748b,stroke-width:2px,color:#0f172a;
-    class Browser,Clerk,FastAPI,Neon,Redis,Extractors,Gemini,Notifiers,Cron primary;
-    class AppLayer highlight;
+    DigestCron -- "POST /notifications/send-digest" --> FastAPI
+    RedisPing -- "Direct REST /ping" --> Redis
+    FastAPI -- "Digest Delivery" --> Notifiers
 ```
 
 ---
@@ -93,13 +94,14 @@ graph TD
 
 | Domain | Technologies |
 | :--- | :--- |
-| **Frontend** | Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS v4, shadcn/ui |
+| **Frontend / PWA** | Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS v4, shadcn/ui, Radix UI |
+| **Android Widget** | Kotlin, XML `RemoteViews`, `RemoteViewsService`, `HttpURLConnection` (~3 MB APK) |
 | **Backend** | FastAPI, Python 3.11+, Pydantic v2 |
-| **Database & ORM** | PostgreSQL (NeonDB), `pgvector` (HNSW), FTS `tsvector` (GIN), SQLAlchemy 2.0 (`asyncio` + `greenlet`), Alembic |
-| **AI / NLP** | LangChain text splitters, Google Gemini API (`gemini-2.5-flash`, `models/gemini-embedding-2`) |
-| **Caching & Limiting** | Upstash Redis (Serverless REST API — 30d versioned cache, rate limiter, hit/miss stats) |
-| **Extraction** | Jina AI Reader, YouTube Transcript API, GitHub REST API, `pypdf` |
-| **Scheduling & CI** | GitHub Actions (`ci.yml`, `morning-digest-backup.yml`, `keepalive-redis.yml`) |
+| **Database & ORM** | PostgreSQL (NeonDB), `pgvector` (HNSW), Postgres FTS `tsvector` (GIN), SQLAlchemy 2.0 (`asyncio` + `greenlet`), Alembic |
+| **AI / RAG** | Google `google-genai` SDK (`gemini-2.5-flash`, `models/gemini-embedding-2`), LangChain text splitters |
+| **Caching & Limiting** | Upstash Redis (REST API — 30d versioned cache, fixed-window rate limiter, hit/miss stats) |
+| **Extraction** | Jina AI Reader, `youtube-transcript-api`, GitHub REST API, `pypdf` |
+| **CI/CD & Automation** | GitHub Actions (`ci.yml`, `build-android-widget.yml`, `keepalive-redis.yml`, `morning-digest-backup.yml`) |
 | **Infrastructure** | Vercel (Web/PWA), Render (API), Clerk (Auth), Resend (Email), Web Push (VAPID) |
 
 ---
@@ -107,84 +109,70 @@ graph TD
 ## ⚙️ Getting Started
 
 ### Prerequisites
-* Node.js 18+
-* Python 3.11+
-* Accounts for: [NeonDB](https://neon.tech/), [Clerk](https://clerk.com/), [Upstash](https://upstash.com/), [Resend](https://resend.com/)
-* [Google Gemini API Key](https://aistudio.google.com/)
+- Node.js 18+
+- Python 3.11+
+- Free accounts: [NeonDB](https://neon.tech/), [Clerk](https://clerk.com/), [Upstash](https://upstash.com/), [Resend](https://resend.com/), [Google AI Studio](https://aistudio.google.com/)
 
-### 1. Backend Setup
+### 1. Backend
 ```bash
-# Clone the repository
-git clone https://github.com/yourusername/flowdesk.git
+git clone https://github.com/ajayrnairg/flowdesk.git
 cd flowdesk/backend
 
-# Create and activate virtual environment
 python -m venv venv
-source venv/bin/activate  # On Windows use `venv\Scripts\activate`
+source venv/bin/activate  # Windows: .\venv\Scripts\activate
 
-# Install dependencies
 pip install -r requirements.txt
-
-# Set up your .env file (see Environment Variables section below)
-cp .env.example .env
-
-# Run database migrations
+cp .env.example .env      # fill in values below
 alembic upgrade head
-
-# Start the FastAPI server
 uvicorn main:app --reload --port 8000
 ```
 
-### 2. Frontend Setup
+### 2. Frontend
 ```bash
 cd ../frontend
-
-# Install dependencies
 npm install
-
-# Set up your .env.local file
-cp .env.example .env.local
-
-# Start the Next.js development server
+cp .env.example .env.local  # fill in values below
 npm run dev
 ```
 
-### 3. First-Time Database Setup
-Before testing the RAG pipeline, you must enable the pgvector extension and initialize the HNSW index. Connect to your NeonDB SQL editor and run:
+### 3. Enable `pgvector` (First-Time NeonDB Setup)
 ```sql
 CREATE EXTENSION IF NOT EXISTS vector;
 ```
-*(Note: The vector index creation is handled safely within the Alembic migrations, assuming the extension is enabled).*
+*(HNSW and FTS GIN indexes are created automatically by Alembic migrations.)*
+
+### 4. Android Widget APK (Zero Local Installs)
+Download `flowdesk-widget.apk` from **GitHub → Actions → Build Android Widget APK → Artifacts**, install it on your Android phone, and paste your Widget URL/token from **FlowDesk → Settings**. Full guide: [`android-widget/README.md`](android-widget/README.md).
 
 ---
 
-## 🔐 Environment Variables Reference
+## 🔐 Environment Variables
 
 ### Backend (`backend/.env`)
 
-| Variable | Description | Where to get it | Required? |
-| :--- | :--- | :--- | :--- |
-| `DATABASE_URL` | Postgres connection string (use `postgresql+asyncpg://`) | NeonDB Dashboard | Yes |
-| `GEMINI_API_KEY` | Key for embeddings and summaries | Google AI Studio | Yes |
-| `UPSTASH_REDIS_REST_URL` | Redis REST API URL | Upstash Dashboard | Yes |
-| `UPSTASH_REDIS_REST_TOKEN` | Redis REST API Token | Upstash Dashboard | Yes |
-| `RESEND_API_KEY` | Transactional email API key | Resend Dashboard | Yes |
-| `NOTIFICATION_SECRET` | Custom shared secret for Cron webhook | Generate yourself | Yes |
-| `VAPID_PRIVATE_KEY` | Web Push private key | Generate via `pywebpush` | Yes |
-| `VAPID_PUBLIC_KEY` | Web Push public key | Generate via `pywebpush` | Yes |
-| `VAPID_CLAIM_EMAIL` | Web Push claim email | Generate yourself | Yes |
-| `GITHUB_TOKEN` | Fine-grained PAT for scraping repo READMEs | GitHub Settings | No |
-| `CLERK_JWT_SIGNING_KEY` | Clerk RS256 public PEM key | Clerk Dashboard | Yes |
-| `EMBEDDING_MODEL` | Defaults to `models/gemini-embedding-2` | Config default | No |
+| Variable | Description | Required? |
+| :--- | :--- | :--- |
+| `DATABASE_URL` | NeonDB connection string (`postgresql+asyncpg://...`) | Yes |
+| `CLERK_JWT_SIGNING_KEY` | Clerk RS256 public PEM key | Yes |
+| `GEMINI_API_KEY` | Google Gemini API key (summaries, titles, embeddings, RAG) | Yes |
+| `RESEND_API_KEY` | Transactional email API key | Yes |
+| `NOTIFICATION_SECRET` | Shared secret for `X-Notification-Token` digest webhook | Yes |
+| `VAPID_PRIVATE_KEY` / `VAPID_PUBLIC_KEY` / `VAPID_CLAIM_EMAIL` | Web Push VAPID keys & contact email | Yes |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Upstash Redis REST credentials (app fails open if omitted) | Recommended |
+| `GITHUB_TOKEN` | Fine-grained PAT for GitHub README extraction | Optional |
+| `EMBEDDING_MODEL` | Embedding model (default: `models/gemini-embedding-2`) | Optional |
 
 ### Frontend (`frontend/.env.local`)
 
-| Variable | Description | Where to get it | Required? |
-| :--- | :--- | :--- | :--- |
-| `NEXT_PUBLIC_API_URL` | URL of your FastAPI backend | `http://localhost:8000` | Yes |
-| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk public key | Clerk Dashboard | Yes |
-| `CLERK_SECRET_KEY` | Clerk secret key | Clerk Dashboard | Yes |
-| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Matches backend VAPID public key | Generate yourself | Yes |
+| Variable | Description | Required? |
+| :--- | :--- | :--- |
+| `NEXT_PUBLIC_API_URL` | FastAPI backend URL (e.g. `http://localhost:8000`) | Yes |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk publishable key | Yes |
+| `CLERK_SECRET_KEY` | Clerk secret key (server-side only) | Yes |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Matches backend `VAPID_PUBLIC_KEY` | Yes |
+
+### GitHub Actions Secrets
+See [`SETUP.md`](SETUP.md#️-github-actions-secrets) for `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `BACKEND_URL`, `NOTIFICATION_SECRET`, and optional `ANDROID_DEBUG_KEYSTORE_BASE64`.
 
 ---
 
@@ -192,45 +180,47 @@ CREATE EXTENSION IF NOT EXISTS vector;
 
 ```text
 flowdesk/
+├── .github/workflows/        # CI, Android APK build, Redis keepalive, daily digest
+├── android-widget/           # Standalone Kotlin RemoteViews CRUD widget (~3 MB APK)
 ├── backend/
-│   ├── alembic/              # Database migrations
-│   ├── core/                 # Config, DB session, Security
-│   ├── models/               # SQLAlchemy ORM models (Postgres schema)
-│   ├── routers/              # FastAPI route handlers
-│   ├── schemas/              # Pydantic v2 validation models
-│   ├── services/             # Business logic, AI, Extraction, Notification orchestrators
-│   ├── main.py               # FastAPI application entry point
+│   ├── alembic/              # Database migrations (head: c1f4a2e8b901)
+│   ├── core/                 # Config, DB session (NullPool), Clerk RS256 auth
+│   ├── models/               # SQLAlchemy ORM models
+│   ├── routers/              # auth, tasks (+ widget CRUD), knowledge, collections, search, notifications
+│   ├── schemas/              # Pydantic v2 schemas
+│   ├── services/             # Hybrid RAG v2, extractors, Redis cache/limiter, digest, email/push
+│   ├── tests/                # pytest suite
+│   ├── main.py               # FastAPI entry point & zero-DB /health
 │   └── requirements.txt
-└── frontend/
-    ├── app/                  # Next.js App Router pages
-    ├── components/           # React components (shadcn/ui, custom)
-    ├── hooks/                # Custom React hooks (SWR, Web Push)
-    ├── lib/                  # Utilities, API fetchers, Types
-│   └── public/               # Static assets
-└── android-widget/           # Standalone Kotlin RemoteViews CRUD Android widget (~2–3 MB APK)
+├── frontend/
+│   ├── app/                  # Next.js 16 App Router (planner, library, search, save, settings)
+│   ├── components/           # Task dialogs, AddKnowledgeDialog, ItemReaderDrawer, shadcn/ui
+│   ├── hooks/                # Memoized useApi() hook (Clerk JWT injection)
+│   ├── lib/                  # API helpers, timezone-safe dates.ts, Web Push
+│   └── public/               # PWA manifest.json (shortcuts + share_target), sw.js, icons
+├── docs/                     # Detailed architecture, schema, API, frontend & RAG flow docs
+├── ARCHITECTURE.md           # High-level system design & rationale
+├── BOOKMARKLET.js            # Desktop browser clip bookmarklet
+├── CONTRIBUTING.md           # Branching, testing & deployment workflow
+└── SETUP.md                  # Local setup, deployment filters & GitHub secrets
 ```
 
 ---
 
 ## 🧠 Key Design Decisions
 
-**1. `pgvector` over managed vector databases (Pinecone, Weaviate)**
-For a personal knowledge base, creating a dedicated cluster on a vector DB introduces unnecessary network latency, infrastructure complexity, and potential synchronization issues (e.g., if a user deletes a row, you must ensure the vector DB cascades the delete). By using the `pgvector` extension in NeonDB with an HNSW index, vector data lives right alongside relational data. This allows for strict foreign-key constraints, automatic cascade deletions, and unified ownership scoping (`WHERE user_id = ?`) before the ANN (Approximate Nearest Neighbor) search executes.
-
-**2. GitHub Actions Keepalive & Scheduled Digest over Always-On Workers**
-Running a 24/7 worker node breaks the zero-cost constraint, and constantly pinging `/health` from UptimeRobot burns Render instance-hours (and risks waking Neon if any route touches Postgres). Instead:
-- `/health` performs **zero database queries** (so Neon stays asleep at 0 CU-hours when idle) and throttles an optional Redis keepalive to at most once every 12h.
-- `.github/workflows/keepalive-redis.yml` pings Upstash's REST API directly every **3 days** (~10 commands/month out of 500k free) to prevent Upstash's **14-day inactivity deletion** — with **0 Render hours** and **0 Neon CU-hours**.
-- `.github/workflows/morning-digest-backup.yml` triggers `POST /notifications/send-digest` daily using the `X-Notification-Token` header.
-
-**3. FastAPI + Python for the Backend**
-While Next.js API routes or Spring Boot are excellent for standard CRUD, Python's ecosystem is simply unmatched for AI/ML and web scraping. Using FastAPI provided the performance of an asynchronous framework (via `asyncpg` and `asyncio.to_thread`) while giving native, first-class access to libraries like `google-generativeai`, `youtube-transcript-api`, and `pdfplumber`. 
-
-**4. Jina AI Reader over Headless Browsers (Playwright)**
-Ingesting web articles historically requires spinning up a headless browser to bypass client-side rendering and CAPTCHAs, which blows past the 512MB RAM limits of free-tier hosting. I opted to route standard web URLs through the [Jina AI Reader API](https://jina.ai/reader/). It acts as a lightweight proxy that handles the rendering and returns remarkably clean, LLM-ready Markdown, keeping the backend's memory footprint incredibly low.
+1. **Hybrid RAG in Postgres (`pgvector` + FTS `tsvector` + RRF)** — Keeps vectors, relational ownership (`WHERE user_id = ?`), and keyword indexes in a single NeonDB database with cascading deletes, avoiding a separate managed vector DB while ensuring exact repo/note names are never drowned out by generic semantic chunks.
+2. **Per-chunk `types.Content` embedding with `gemini-embedding-2`** — Wrapping each chunk in its own `types.Content` prevents `gemini-embedding-2` from collapsing a batch of strings into a single averaged embedding.
+3. **GitHub Actions Keepalive over UptimeRobot** — Direct Upstash REST `/ping` every 3 days prevents 14-day inactivity deletion at **0 Render hours** and **0 Neon CU-hours**; `/health` never queries Postgres.
+4. **Pure Kotlin `RemoteViews` APK over PWA-only or Flutter/RN** — Standard PWAs cannot register native Android widgets. A pure Kotlin XML widget builds to ~3 MB in GitHub Actions with zero third-party apps (no KWGT / HTTP Shortcuts) and zero local Android Studio installs.
+5. **Jina AI Reader over Headless Browsers** — Clean Markdown extraction for articles without blowing Render's 512 MB free-tier RAM limit.
 
 ---
 
-## 📄 License
+## 📚 Documentation Index
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) — System overview & design rationale
+- [`SETUP.md`](SETUP.md) — Local commands, deploy filters, bookmarklet & GitHub secrets
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — Workflow, tests & migrations
+- [`android-widget/README.md`](android-widget/README.md) — Widget APK install, resizing & in-place signing
+- [`docs/architecture_overview.md`](docs/architecture_overview.md) · [`docs/data_models.md`](docs/data_models.md) · [`docs/backend_api_map.md`](docs/backend_api_map.md) · [`docs/frontend_architecture.md`](docs/frontend_architecture.md) · [`docs/flow_knowledge_base.md`](docs/flow_knowledge_base.md)

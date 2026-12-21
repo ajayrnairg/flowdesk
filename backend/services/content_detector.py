@@ -24,21 +24,24 @@ def detect_content_type(url: str) -> str:
 
 def extract_youtube_video_id(url: str) -> str | None:
     """
-    Extracts the video ID from both standard and shortened YouTube URLs.
+    Extracts the video ID from standard, shortened, shorts, embed, and live YouTube URLs.
     """
     try:
         parsed = urlparse(url)
         netloc = parsed.netloc.lower()
-        
+        path_parts = [p for p in parsed.path.split("/") if p]
+
         # Handle https://youtu.be/ID
         if "youtu.be" in netloc:
-            return parsed.path.lstrip("/")
-            
-        # Handle https://www.youtube.com/watch?v=ID
+            return path_parts[0] if path_parts else None
+
+        # Handle youtube.com URLs
         if "youtube.com" in netloc:
+            if path_parts and path_parts[0] in ("shorts", "embed", "live", "v") and len(path_parts) >= 2:
+                return path_parts[1]
             qs = parse_qs(parsed.query)
             return qs.get("v", [None])[0]
-            
+
         return None
     except Exception:
         return None

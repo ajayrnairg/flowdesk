@@ -203,78 +203,67 @@ Each file encapsulates all API calls for one backend module. They use the shared
 
 ### `/planner` — Task Management
 
-**File**: `app/(dashboard)/planner/page.tsx` (client component, ~15KB)
+**File**: `app/(dashboard)/planner/page.tsx`
 
-- Displays tasks grouped by scope tabs: Daily / Weekly / Monthly
-- Manages its own state with `useState` (task list, active scope, loading)
-- Calls `getTasks(scope)` on mount and on scope change
-- Has a **History tab** that calls `getTasks(scope, undefined, true)`
-- Components used: `AddTaskDialog`, `EditTaskDialog`, `TaskCard`
-- Recurring task spawning is triggered transparently by `GET /tasks`
-
----
-
-### `/knowledge` — Knowledge Base
-
-**Files**: `app/(dashboard)/knowledge/page.tsx` (Server shell) → `page.client.tsx` (Client)
-
-- The `page.tsx` is a thin server wrapper that renders `<KnowledgePageClient />`
-- **Split pattern**: Server component sets the page title/metadata; Client component has all the interactive logic
-- Displays a grid of `KnowledgeItemCard` components
-- Supports filtering by `content_type` via tab bar
-- Add dialog: `AddUrlDialog` — supports URL input or PDF file upload
-- Calls `getKnowledgeItems(filters)` on mount and filter change
-- Uses **AbortSignal** on filter changes to cancel in-flight requests
+- Date heading (`formatDisplayHeadingDate`) + daily completion progress bar
+- **2-second inline Quick Add bar** with `Today` / `Tomorrow` / `This Week` / `This Month` and priority chips
+- URL-synced tabs: `Today` (with collapsible **Overdue Triage** strip), `Week`, `Month`, `Routines` (streaks + 14-day progress dots + pause/resume), and `History`
+- Powered by `GET /tasks/overview` and `GET /tasks/routines`
+- Undo toasts on complete/delete; components: `AddTaskDialog`, `EditTaskDialog`, `TaskCard`
 
 ---
 
-### `/library` — Collections Library
+### `/knowledge` — Redirect to `/library`
 
-**File**: `app/(dashboard)/library/page.tsx` (client component, ~8KB)
-**Dynamic route**: `app/(dashboard)/library/[collection_id]/` — individual collection detail
+**File**: `app/(dashboard)/knowledge/page.tsx`
 
-- Loads the full library overview via `getLibrary()` → `GET /collections/library/overview`
-- Shows collections as shelves, each with a preview of items (top 10)
-- **Virtual "Priority List"** collection (UUID `00000000-0000-0000-0000-000000000001`) rendered first if present
-- Components used: `LibraryItemCard`, `CreateCollectionDialog`
-- Individual collection page (`[collection_id]`) loads via `getCollectionItems(id)`
+- Thin server redirect to `/library` so legacy bookmarks continue to work cleanly.
 
 ---
 
-### `/search` — Semantic Search
+### `/library` — Unified Library & Knowledge Hub
 
-**File**: `app/(dashboard)/search/page.tsx` (client component, ~8KB)
+**File**: `app/(dashboard)/library/page.tsx`
+**Dynamic route**: `app/(dashboard)/library/[collection_id]/page.tsx`
 
-- Search box with debounced input
-- On submit: calls `searchKnowledge(query)` → `POST /search`
-- Displays AI-synthesised answer + source cards
-- Shows `cached: true` badge if the result came from Redis cache
-- Shows `took_ms` latency indicator
-- Components: `SearchInput`, `SourceCard`
-- Uses **AbortSignal** to cancel previous in-flight search if user types again
+- Merged `Knowledge` + `Library` into one clean tab with view switcher: **`All`** (grid), **`Shelves`**, and **`Queue`**
+- Full-field keyword filter (`title`, `summary`, `raw_text`, `url`, `tags`) + content-type filter pills (`All`, `Priority`, `Notes`, `Articles`, `GitHub`, `Videos`, `PDFs`, `Social`)
+- Unified **`AddKnowledgeDialog`** (`URL` | `Paste Text` | `PDF`) + drag-and-drop PDF upload
+- **`ItemReaderDrawer`** opens on any card click to read, edit, tag, star, change read status, re-index, or delete
+- Deduplicated unread badge (`total_unread` from `GET /collections/library/overview`) and hides empty default type shelves
+
+---
+
+### `/search` — Hybrid RAG v2 Search
+
+**File**: `app/(dashboard)/search/page.tsx`
+
+- Inline `Search` submit button + content-type filter pills + dynamic suggestions from `GET /search/suggestions`
+- On submit: `POST /search` (rate-limited, 30d versioned Redis cache)
+- AI Answer with **clickable `[1]`/`[2]` citation pills** opening `ItemReaderDrawer`
+- Grouped **`All relevant items`** list with clean plain-text excerpts and match badges (`Keyword + Meaning`, `Keyword match`, `Semantic match`)
 
 ---
 
 ### `/settings` — User Settings
 
-**File**: `app/(dashboard)/settings/page.tsx` (~1KB, client component)
+**File**: `app/(dashboard)/settings/page.tsx`
 
-- Minimal page — primarily hosts `PushNotificationSetup` component
-- Component: `components/notifications/PushNotificationSetup.tsx`
-- Walks the user through: permission request → SW registration → VAPID subscribe → `POST /notifications/subscriptions`
+- **Timezone & Morning Digest** preferences (`PATCH /auth/preferences`)
+- **Push Notifications** (`PushNotificationSetup` — clean, no debug key output)
+- **Android Home-Screen Widget APK** token generator/rotator/revoker + setup guide
+- **Browser Bookmarklet** one-click copy
+- **Library & Digest Tools**: `Re-index All for Search`, `Retry Failed Saves`, `Send Test Digest`, plus live Redis cache status & hit rate (`GET /search/cache-stats`)
 
 ---
 
-### `/save` — Bookmarklet Landing
+### `/save` — Bookmarklet & Android `share_target` Landing
 
-**File**: `app/(dashboard)/save/page.tsx` (~6KB, client component)
+**File**: `app/(dashboard)/save/page.tsx`
 
-- Entry point for the browser bookmarklet (`BOOKMARKLET.js` in repo root)
-- Receives URL params: `url`, `selected_text`, `page_title`, `content_type`
-- Two modes:
-  1. **Selected text present** → `POST /knowledge/bookmarklet`
-  2. **No selection** → `POST /knowledge` (full URL ingestion)
-- Shows ingestion status feedback to the user
+- Handles both desktop bookmarklet (`BOOKMARKLET.js`) and Android PWA Share Sheet (`manifest.json` `share_target`)
+- Automatically infers URLs embedded in shared `text`
+- Routes to `POST /knowledge/note` (text-only), `POST /knowledge` (URL-only), or `POST /knowledge/bookmarklet` (clip with URL)
 
 ---
 

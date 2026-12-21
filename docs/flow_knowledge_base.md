@@ -28,9 +28,11 @@ Both journeys are documented in full below with the exact file at each step.
 
 ## 2. Journey 1: Saving a URL
 
-### Step 1 — UI: User Opens "Save URL" Dialog
+### Step 1 — UI: User Opens "Add to Library" Dialog
 
-**File**: `frontend/components/knowledge/AddUrlDialog.tsx`
+**File**: `frontend/components/knowledge/AddKnowledgeDialog.tsx`
+
+*(Unified 3-tab composer supporting `URL`, `Paste Text / Note`, and `PDF`; clicking any saved item opens `frontend/components/knowledge/ItemReaderDrawer.tsx`.)*
 
 ```
 User clicks "Save URL" button
@@ -475,8 +477,8 @@ All Redis paths are fail-silent so outages never break Search.
 ### Save Flow
 
 ```
-frontend/components/knowledge/AddUrlDialog.tsx
-    ↓ POST /knowledge
+frontend/components/knowledge/AddKnowledgeDialog.tsx
+    ↓ POST /knowledge (or /knowledge/note, /knowledge/upload-pdf)
 backend/routers/knowledge.py
     ↓ detect_content_type()
 backend/services/content_detector.py
