@@ -149,7 +149,7 @@ The root entity. Every other table belongs to a user. Auth is handled by Clerk, 
 | `hashed_password` | String | bcrypt via passlib (legacy; Clerk handles auth now) |
 | `timezone` | String | Default: `"Asia/Kolkata"` |
 | `digest_hour_local` | Integer | Default: `7` (preferred local digest hour) |
-| `widget_token` | String(64) | Nullable, unique, indexed (`ix_users_widget_token`). Revocable read-only token for Android KWGT / HTTP Shortcuts widget feed |
+| `widget_token` | String(64) | Nullable, unique, indexed (`ix_users_widget_token`). Revocable task-scoped token for the Android widget APK CRUD endpoints (and KWGT / HTTP Shortcuts) |
 | `is_active` | Boolean | Default: `True` |
 | `clerk_user_id` | String(255) | Nullable. Set on first Clerk-auth'd request. Unique constraint `uq_users_clerk_user_id` |
 | `created_at` | DateTime(tz) | UTC timestamp |
